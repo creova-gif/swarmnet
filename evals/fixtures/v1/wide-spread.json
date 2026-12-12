@@ -1,0 +1,6 @@
+{
+  "id": "wide-spread",
+  "note": "Extreme price spread: clearing price is still the second-lowest bid.",
+  "agents": [{"cost": 0.01}, {"cost": 9999}, {"cost": 500}],
+  "expect": {"winner": "agent-00", "clearing_price": 500}
+}

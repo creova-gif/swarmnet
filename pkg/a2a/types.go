@@ -1,0 +1,98 @@
+package a2a
+
+import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/binary"
+	"math"
+	"strings"
+)
+
+// ValidSPIFFE reports whether id is a well-formed spiffe://trust-domain/path
+// workload identifier. Transport-level mTLS pinning is documented as queued
+// work in docs/THREAT_MODEL.md.
+func ValidSPIFFE(id string) bool {
+	rest, ok := strings.CutPrefix(id, "spiffe://")
+	if !ok {
+		return false
+	}
+	domain, path, ok := strings.Cut(rest, "/")
+	return ok && domain != "" && path != ""
+}
+
+// CapabilityCard is an agent's signed advertisement of what it can do.
+type CapabilityCard struct {
+	AgentID      string
+	SPIFFEID     string
+	Capabilities []string
+	CostPerTask  float64
+	AvgLatencyMs float64
+	Reliability  float64
+	PublicKey    ed25519.PublicKey
+	Signature    []byte
+}
+
+func (c *CapabilityCard) Canonical() []byte {
+	b := append([]byte(c.AgentID), '|')
+	b = append(b, c.SPIFFEID...)
+	var f [24]byte
+	binary.LittleEndian.PutUint64(f[0:8], math.Float64bits(c.CostPerTask))
+	binary.LittleEndian.PutUint64(f[8:16], math.Float64bits(c.AvgLatencyMs))
+	binary.LittleEndian.PutUint64(f[16:24], math.Float64bits(c.Reliability))
+	b = append(b, f[:]...)
+	for _, cap := range c.Capabilities {
+		b = append(b, cap...)
+		b = append(b, ',')
+	}
+	return b
+}
+
+func (c *CapabilityCard) Sign(priv ed25519.PrivateKey) {
+	c.PublicKey = priv.Public().(ed25519.PublicKey)
+	c.Signature = ed25519.Sign(priv, c.Canonical())
+}
+
+func (c *CapabilityCard) Verify() bool {
+	return len(c.PublicKey) == ed25519.PublicKeySize &&
+		ed25519.Verify(c.PublicKey, c.Canonical(), c.Signature)
+}
+
+// TaskBid is a sealed-bid offer: the commitment is published first, then the
+// full bid is revealed and must hash back to the commitment.
+type TaskBid struct {
+	AuctionID string
+	AgentID   string
+	Price     float64
+	ETAMs     float64
+	Nonce     [16]byte
+	Signature []byte
+}
+
+func (b *TaskBid) Payload() []byte {
+	p := append([]byte(b.AuctionID), '|')
+	p = append(p, b.AgentID...)
+	var f [16]byte
+	binary.LittleEndian.PutUint64(f[0:8], math.Float64bits(b.Price))
+	binary.LittleEndian.PutUint64(f[8:16], math.Float64bits(b.ETAMs))
+	p = append(p, f[:]...)
+	return append(p, b.Nonce[:]...)
+}
+
+func (b *TaskBid) Commitment() [32]byte { return sha256.Sum256(b.Payload()) }
+
+func (b *TaskBid) Sign(priv ed25519.PrivateKey) {
+	b.Signature = ed25519.Sign(priv, b.Payload())
+}
+
+func (b *TaskBid) Verify(card *CapabilityCard) bool {
+	return len(card.PublicKey) == ed25519.PublicKeySize &&
+		ed25519.Verify(card.PublicKey, b.Payload(), b.Signature)
+}
+
+// ConsensusResult is the auction outcome the quorum votes on.
+type ConsensusResult struct {
+	AuctionID     string
+	WinnerID      string
+	ClearingPrice float64
+	TotalBids     int
+}

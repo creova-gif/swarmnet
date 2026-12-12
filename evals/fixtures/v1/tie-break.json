@@ -1,0 +1,6 @@
+{
+  "id": "tie-break",
+  "note": "Identical prices must resolve deterministically: lowest AgentID wins.",
+  "agents": [{"cost": 10}, {"cost": 10}, {"cost": 25}],
+  "expect": {"winner": "agent-00", "clearing_price": 10}
+}

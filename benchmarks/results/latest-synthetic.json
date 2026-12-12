@@ -1,0 +1,14 @@
+{
+  "tier": "synthetic",
+  "seed": 42,
+  "agents": 20,
+  "tasks": 100,
+  "auction_avg_cost_per_task": 6.650012419837939,
+  "static_avg_cost_per_task": 17.26640907496862,
+  "llm_avg_cost_per_task": 8.735882684252728,
+  "cost_savings_pct": 61.48583998581057,
+  "cost_savings_vs_llm_pct": 23.877040704481658,
+  "dispatch_ns_per_auction": 1691002.09,
+  "award_accuracy": 1,
+  "llm_award_accuracy": 0.4
+}

@@ -1,0 +1,196 @@
+package auction
+
+import (
+	"errors"
+	"fmt"
+	"sort"
+	"sync"
+
+	"github.com/creova-gif/swarmnet/pkg/a2a"
+	"github.com/creova-gif/swarmnet/pkg/audit"
+)
+
+var (
+	ErrUnregistered      = errors.New("auction: agent not registered")
+	ErrBadCard           = errors.New("auction: capability card signature invalid")
+	ErrBadSPIFFE         = errors.New("auction: invalid or duplicate SPIFFE ID")
+	ErrBadBidSig         = errors.New("auction: bid signature invalid")
+	ErrCommitMismatch    = errors.New("auction: reveal does not match commitment")
+	ErrNoBids            = errors.New("auction: no valid bids")
+	ErrAuctionNotOpen    = errors.New("auction: unknown or unopened auction")
+	ErrAuctionClosed     = errors.New("auction: auction already closed")
+	ErrDuplicateCommit   = errors.New("auction: duplicate commitment")
+	ErrDuplicateReveal   = errors.New("auction: duplicate reveal")
+	ErrMissingCapability = errors.New("auction: agent lacks required capability")
+)
+
+type Coordinator struct {
+	mu      sync.Mutex
+	Log     *audit.Log
+	cards   map[string]a2a.CapabilityCard
+	spiffes map[string]string // SPIFFE ID -> agent ID (uniqueness)
+	open    map[string]string // auctionID -> required capability
+	closed  map[string]bool
+	commits map[string]map[string][32]byte
+	reveals map[string]map[string]*a2a.TaskBid
+}
+
+func NewCoordinator(l *audit.Log) *Coordinator {
+	return &Coordinator{
+		Log:     l,
+		cards:   map[string]a2a.CapabilityCard{},
+		spiffes: map[string]string{},
+		open:    map[string]string{},
+		closed:  map[string]bool{},
+		commits: map[string]map[string][32]byte{},
+		reveals: map[string]map[string]*a2a.TaskBid{},
+	}
+}
+
+func (c *Coordinator) Register(card a2a.CapabilityCard) error {
+	if !card.Verify() {
+		return ErrBadCard
+	}
+	if !a2a.ValidSPIFFE(card.SPIFFEID) {
+		return ErrBadSPIFFE
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if owner, dup := c.spiffes[card.SPIFFEID]; dup && owner != card.AgentID {
+		return ErrBadSPIFFE
+	}
+	c.cards[card.AgentID] = card
+	c.spiffes[card.SPIFFEID] = card.AgentID
+	c.Log.Append("register", card.Canonical())
+	return nil
+}
+
+// Open declares an auction and the capability bidders must hold.
+func (c *Coordinator) Open(auctionID, requiredCapability string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, dup := c.open[auctionID]; dup && !c.closed[auctionID] {
+		return fmt.Errorf("auction: %s already open", auctionID)
+	}
+	c.open[auctionID] = requiredCapability
+	delete(c.closed, auctionID)
+	c.Log.Append("open", []byte(auctionID+"|"+requiredCapability))
+	return nil
+}
+
+func (c *Coordinator) Commit(auctionID, agentID string, commit [32]byte) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	card, ok := c.cards[agentID]
+	if !ok {
+		return ErrUnregistered
+	}
+	req, ok := c.open[auctionID]
+	if !ok {
+		return ErrAuctionNotOpen
+	}
+	if c.closed[auctionID] {
+		return ErrAuctionClosed
+	}
+	if req != "" && !hasCapability(card, req) {
+		return ErrMissingCapability
+	}
+	m := c.commits[auctionID]
+	if m == nil {
+		m = map[string][32]byte{}
+		c.commits[auctionID] = m
+	}
+	if _, dup := m[agentID]; dup {
+		return ErrDuplicateCommit
+	}
+	m[agentID] = commit
+	rec := append([]byte(auctionID+"|"+agentID), commit[:]...)
+	c.Log.Append("commit", rec)
+	return nil
+}
+
+func (c *Coordinator) Reveal(bid *a2a.TaskBid) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	card, ok := c.cards[bid.AgentID]
+	if !ok {
+		return ErrUnregistered
+	}
+	req, ok := c.open[bid.AuctionID]
+	if !ok {
+		return ErrAuctionNotOpen
+	}
+	if c.closed[bid.AuctionID] {
+		return ErrAuctionClosed
+	}
+	if req != "" && !hasCapability(card, req) {
+		return ErrMissingCapability
+	}
+	if !bid.Verify(&card) {
+		return ErrBadBidSig
+	}
+	if c.commits[bid.AuctionID][bid.AgentID] != bid.Commitment() {
+		return ErrCommitMismatch
+	}
+	r := c.reveals[bid.AuctionID]
+	if r == nil {
+		r = map[string]*a2a.TaskBid{}
+		c.reveals[bid.AuctionID] = r
+	}
+	if _, dup := r[bid.AgentID]; dup {
+		return ErrDuplicateReveal
+	}
+	r[bid.AgentID] = bid
+	c.Log.Append("reveal", bid.Payload())
+	return nil
+}
+
+// Close settles the auction Vickrey-style: lowest price wins, pays
+// second-lowest. Ties break deterministically on AgentID so outcomes are
+// fully reproducible from the audit log.
+func (c *Coordinator) Close(auctionID string) (*a2a.ConsensusResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.open[auctionID]; !ok {
+		return nil, ErrAuctionNotOpen
+	}
+	if c.closed[auctionID] {
+		return nil, ErrAuctionClosed
+	}
+	bids := make([]*a2a.TaskBid, 0, len(c.reveals[auctionID]))
+	for _, b := range c.reveals[auctionID] {
+		bids = append(bids, b)
+	}
+	if len(bids) == 0 {
+		return nil, ErrNoBids
+	}
+	sort.Slice(bids, func(i, j int) bool {
+		if bids[i].Price == bids[j].Price {
+			return bids[i].AgentID < bids[j].AgentID
+		}
+		return bids[i].Price < bids[j].Price
+	})
+	clearing := bids[0].Price
+	if len(bids) > 1 {
+		clearing = bids[1].Price
+	}
+	res := &a2a.ConsensusResult{
+		AuctionID:     auctionID,
+		WinnerID:      bids[0].AgentID,
+		ClearingPrice: clearing,
+		TotalBids:     len(bids),
+	}
+	c.closed[auctionID] = true
+	c.Log.Append("result", []byte(fmt.Sprintf(
+		"%s|%s|%f|%d", res.AuctionID, res.WinnerID, res.ClearingPrice, res.TotalBids)))
+	return res, nil
+}
+
+func hasCapability(card a2a.CapabilityCard, want string) bool {
+	for _, cap := range card.Capabilities {
+		if cap == want {
+			return true
+		}
+	}
+	return false
+}

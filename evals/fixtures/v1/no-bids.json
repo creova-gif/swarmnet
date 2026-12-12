@@ -1,0 +1,6 @@
+{
+  "id": "no-bids",
+  "note": "Closing an auction with zero reveals must fail with ErrNoBids.",
+  "agents": [],
+  "expect": {"error": "ErrNoBids"}
+}

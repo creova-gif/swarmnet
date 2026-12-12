@@ -1,0 +1,67 @@
+# Threat Model — SwarmNet (STRIDE)
+
+**Scope:** A2A capability discovery, Contract-Net sealed-bid task auctions,
+Byzantine-resilient quorum consensus, mTLS/SPIFFE cross-org identity, and the
+append-only audit log. Covers `pkg/` (core) and `ee/` (governance boundary).
+
+## Trust Boundaries
+
+- **TB1 — Agent → Coordinator:** external agents register CapabilityCards and
+  submit TaskBids. All inputs untrusted; schema validation at the boundary.
+- **TB2 — Coordinator ↔ Coordinator (cross-org):** federated clearing over
+  mTLS/SPIFFE. Peer organizations are semi-trusted.
+- **TB3 — Core → `ee/`:** enterprise governance code must never be required for
+  core correctness; core tests pass with `ee/` deleted.
+- **TB4 — Audit Log:** append-only, tamper-evident; consumers include buyers,
+  regulators, CI gates.
+
+## STRIDE Analysis
+
+| Threat | Category | Surface | Mitigation | Test gate |
+| :--- | :--- | :--- | :--- | :--- |
+| Forged CapabilityCard / Sybil agent registration | Spoofing | TB1 | SPIFFE workload identity; signed cards; registry attestation | `TestRejectsUnsignedCard` |
+| Bid submitted under another agent's identity | Spoofing | TB1 | Bid signature bound to registered key + auction ID | `TestBidIdentityBinding` |
+| Auction coordinator misreports winning bid | Tampering | TB2 | Sealed-bid commit–reveal; outcome provable from log | `TestAuctionReconstruction` |
+| Audit log mutation/reordering | Tampering | TB4 | Hash-chained append-only log; zero unlogged state mutations | `Log.Verify` |
+| Byzantine quorum equivocation (conflicting votes) | Tampering | TB2 | `n-f` quorum with equivocation evidence in log | `TestQuorumDetectsEquivocation` |
+| Bid prices leaked before reveal | Info disclosure | TB1 | Commit–reveal; sealed commitment until close | `TestNoPrematureBidLeak` |
+| PII/secrets in logs or CapabilityCard metadata | Info disclosure | TB1–TB4 | Schema-level field restrictions; redaction checks in CI | `TestSecretRedaction` |
+| Agent repudiates losing bid / missed task | Repudiation | TB1 | Signed bids + immutable audit trail | `TestNonRepudiation` |
+| Auction flooding / capability-card spam | DoS | TB1 | Rate limits; reputation-gated registration | `TestRegistrationThrottle` |
+| Malformed TaskBid crashes coordinator | DoS | TB1 | Strict schema validation; fuzzed decode path | `FuzzTaskBidDecode` |
+| Core feature gated by `ee/` license check | Elevation | TB3 | `ee/` optional; license guard fails open for core | `TestCoreWithoutEE` |
+| Tenant data crosses boundary in federation | Elevation | TB2 | Tenant-scoped SPIFFE IDs; isolation tests | `TestTenantIsolation` |
+
+## Coverage Status
+
+Implemented and verified:
+
+- `Log.Verify` — audit hash-chain integrity (`pkg/audit`, exercised by sim test)
+- Signed CapabilityCards and TaskBids (ed25519) — enforced in
+  `Coordinator.Register` / `Coordinator.Reveal`
+- SPIFFE ID format validation and uniqueness at registration —
+  `a2a.ValidSPIFFE`, tested by `TestRegisterRejectsBadCardAndSPIFFE`
+- Commit–reveal integrity — `ErrCommitMismatch` on forged reveals
+- Auction lifecycle gates — closed auctions reject commits/reveals, duplicate
+  commits/reveals rejected, capability matching enforced; covered by
+  `TestLifecycleGates` / `TestCapabilityGate`
+- Byzantine quorum equivocation detection — `consensus.Verify`, exercised by
+  `TestSwarmAccuracyUnderFaults` (20 agents, 30% faulty)
+- Deterministic outcomes — AgentID tie-break, covered by
+  `TestDeterministicTieBreak` and `evals/fixtures/v1`
+
+Queued (tracked in `TASKS.md`, required before M4):
+
+- SPIFFE/mTLS transport binding (ID format validated at registration; the
+  transport layer pinning card ↔ peer identity is not yet implemented)
+- Registration throttling / reputation gates
+- Secret-redaction CI check
+- `TestCoreWithoutEE` gate in CI
+
+## Residual Risk & Gates
+
+- Critical/High mitigations MUST be covered by automated tests before any moat
+  gate above M1 is claimed (`moat_register.yaml`, brand-trust acceptance
+  threshold).
+- Independent security review required before M4 commercial launch.
+- Revisit this document with every architectural change (per `SECURITY.md`).

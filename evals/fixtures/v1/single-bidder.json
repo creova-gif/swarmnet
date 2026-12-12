@@ -1,0 +1,6 @@
+{
+  "id": "single-bidder",
+  "note": "Vickrey with one bid: winner pays its own price (no second bid exists).",
+  "agents": [{"cost": 10}],
+  "expect": {"winner": "agent-00", "clearing_price": 10}
+}

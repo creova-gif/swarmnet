@@ -1,0 +1,14 @@
+{
+  "version": "v1",
+  "created": "2026-12-12",
+  "authored_by": "Sorvex Labs (Justin Mafie)",
+  "license": "Apache-2.0",
+  "provenance": "Hand-authored synthetic edge cases for the sealed-bid Vickrey auction coordinator. No customer, partner, or third-party data.",
+  "tier": "synthetic",
+  "fixtures": [
+    "single-bidder.json",
+    "tie-break.json",
+    "wide-spread.json",
+    "no-bids.json"
+  ]
+}

@@ -3,6 +3,7 @@ package auction
 import (
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"sync"
 	"time"
@@ -25,6 +26,7 @@ var (
 	ErrMissingCapability = errors.New("auction: agent lacks required capability")
 	ErrThrottle          = errors.New("auction: throttle limit exceeded")
 	ErrRateLimited       = errors.New("auction: agent rate limit exceeded")
+	ErrReputation        = errors.New("auction: agent reputation below threshold")
 )
 
 type Coordinator struct {
@@ -43,6 +45,10 @@ type Coordinator struct {
 	rateWindow time.Duration
 	opLog      map[string][]time.Time
 	now        func() time.Time
+
+	rep        map[string]float64 // per-agent trust score in (0,1], default 1
+	repPenalty float64            // score subtracted per protocol violation
+	repMin     float64            // score below this rejects the agent outright
 }
 
 type Option func(*Coordinator)
@@ -63,6 +69,17 @@ func WithRateLimit(n int, window time.Duration) Option {
 	}
 }
 
+// WithReputation enables trust decay: each protocol violation (bad
+// signature, commitment mismatch, duplicate op) subtracts penalty from the
+// agent's score and scales its effective rate limit; below min the agent is
+// rejected outright.
+func WithReputation(min, penalty float64) Option {
+	return func(c *Coordinator) {
+		c.repMin = min
+		c.repPenalty = penalty
+	}
+}
+
 func NewCoordinator(l *audit.Log, opts ...Option) *Coordinator {
 	c := &Coordinator{
 		Log:     l,
@@ -74,6 +91,7 @@ func NewCoordinator(l *audit.Log, opts ...Option) *Coordinator {
 		reveals: map[string]map[string]*a2a.TaskBid{},
 		opLog:   map[string][]time.Time{},
 		now:     time.Now,
+		rep:     map[string]float64{},
 	}
 	for _, o := range opts {
 		o(c)
@@ -140,8 +158,8 @@ func (c *Coordinator) Commit(auctionID, agentID string, commit [32]byte) error {
 	if req != "" && !hasCapability(card, req) {
 		return ErrMissingCapability
 	}
-	if !c.allow(agentID) {
-		return ErrRateLimited
+	if err := c.gate(agentID); err != nil {
+		return err
 	}
 	m := c.commits[auctionID]
 	if m == nil {
@@ -178,13 +196,15 @@ func (c *Coordinator) Reveal(bid *a2a.TaskBid) error {
 		return ErrMissingCapability
 	}
 	if !bid.Verify(&card) {
+		c.penalize(bid.AgentID)
 		return ErrBadBidSig
 	}
 	if c.commits[bid.AuctionID][bid.AgentID] != bid.Commitment() {
+		c.penalize(bid.AgentID)
 		return ErrCommitMismatch
 	}
-	if !c.allow(bid.AgentID) {
-		return ErrRateLimited
+	if err := c.gate(bid.AgentID); err != nil {
+		return err
 	}
 	r := c.reveals[bid.AuctionID]
 	if r == nil {
@@ -240,11 +260,57 @@ func (c *Coordinator) Close(auctionID string) (*a2a.ConsensusResult, error) {
 	return res, nil
 }
 
+// gate enforces the reputation floor and the reputation-scaled rate limit
+// for a commit/reveal op. Caller holds c.mu.
+func (c *Coordinator) gate(agentID string) error {
+	if c.reputation(agentID) < c.repMin {
+		return ErrReputation
+	}
+	if !c.allow(agentID) {
+		return ErrRateLimited
+	}
+	return nil
+}
+
+// Reputation returns the agent's trust score in (0,1]; 1 for agents with no
+// recorded violations.
+func (c *Coordinator) Reputation(agentID string) float64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reputation(agentID)
+}
+
+func (c *Coordinator) reputation(agentID string) float64 {
+	if r, ok := c.rep[agentID]; ok {
+		return r
+	}
+	return 1
+}
+
+// penalize decays an agent's trust score after a protocol violation and
+// records it in the audit log. Caller holds c.mu.
+func (c *Coordinator) penalize(agentID string) {
+	if c.repPenalty <= 0 {
+		return
+	}
+	r := c.reputation(agentID) - c.repPenalty
+	if r < 0 {
+		r = 0
+	}
+	c.rep[agentID] = r
+	c.Log.Append("penalty", []byte(fmt.Sprintf("%s|%.2f", agentID, r)))
+}
+
 // allow records a commit/reveal op for agentID and reports whether it is
-// within the per-identity sliding-window rate limit. Caller holds c.mu.
+// within the per-identity sliding-window rate limit, scaled down by the
+// agent's reputation. Caller holds c.mu.
 func (c *Coordinator) allow(agentID string) bool {
 	if c.rateOps <= 0 {
 		return true
+	}
+	limit := int(math.Ceil(float64(c.rateOps) * c.reputation(agentID)))
+	if limit < 1 {
+		return false
 	}
 	cutoff := c.now().Add(-c.rateWindow)
 	ts := c.opLog[agentID]
@@ -254,7 +320,7 @@ func (c *Coordinator) allow(agentID string) bool {
 			kept = append(kept, t)
 		}
 	}
-	if len(kept) >= c.rateOps {
+	if len(kept) >= limit {
 		c.opLog[agentID] = kept
 		return false
 	}

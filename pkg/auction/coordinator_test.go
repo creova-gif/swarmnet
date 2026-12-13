@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -215,6 +216,50 @@ func TestPerIdentityRateLimit(t *testing.T) {
 	now = now.Add(2 * time.Minute)
 	if err := c.Commit("a2", "a", b2.Commitment()); err != nil {
 		t.Fatalf("op after window expired: %v", err)
+	}
+}
+
+func TestReputationDecay(t *testing.T) {
+	l := audit.New()
+	c := NewCoordinator(l, WithRateLimit(10, time.Minute), WithReputation(0.5, 0.3))
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	card := a2a.CapabilityCard{AgentID: "a", SPIFFEID: "spiffe://swarmnet/a", Capabilities: []string{"bid"}}
+	card.Sign(priv)
+	if err := c.Register(card); err != nil {
+		t.Fatal(err)
+	}
+	for _, auc := range []string{"r1", "r2", "r3"} {
+		if err := c.Open(auc, "bid"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	violate := func(auc string) {
+		bid := bidFor(t, auc, "a", 1, priv)
+		if err := c.Commit(auc, "a", [32]byte{0xde, 0xad}); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Reveal(bid); err != ErrCommitMismatch {
+			t.Fatalf("violation: %v, want ErrCommitMismatch", err)
+		}
+	}
+
+	violate("r1")
+	if r := c.Reputation("a"); math.Abs(r-0.7) > 1e-9 {
+		t.Fatalf("rep after first violation = %v, want 0.7", r)
+	}
+	violate("r2")
+	if r := c.Reputation("a"); math.Abs(r-0.4) > 1e-9 {
+		t.Fatalf("rep after second violation = %v, want 0.4", r)
+	}
+	// Below the 0.5 floor: rejected outright.
+	bid := bidFor(t, "r3", "a", 1, priv)
+	if err := c.Commit("r3", "a", bid.Commitment()); err != ErrReputation {
+		t.Fatalf("commit below rep floor: %v, want ErrReputation", err)
+	}
+	// Untouched agents keep full score.
+	if r := c.Reputation("other"); r != 1 {
+		t.Fatalf("default rep = %v, want 1", r)
 	}
 }
 

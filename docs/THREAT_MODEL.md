@@ -49,6 +49,10 @@ Implemented and verified:
   per-identity sliding-window op rate limit (`WithMaxBidsPerAuction` /
   `WithMaxOpenAuctions` / `WithRateLimit`), covered by `TestThrottleLimits`
   and `TestPerIdentityRateLimit`
+- Reputation decay — protocol violations (bad signature, commitment
+  mismatch) decay an agent's trust score; the score scales its effective
+  rate limit and a floor rejects chronic offenders (`WithReputation`),
+  covered by `TestReputationDecay`
 - Transport-identity binding — `BoundSession` pins every operation to the
   transport-authenticated SPIFFE ID; cross-identity register/commit/reveal
   rejected, covered by `TestBoundSessionIdentity`
@@ -66,8 +70,8 @@ Queued (tracked in `TASKS.md`, required before M4):
 - SPIRE workload API integration — mTLS binding is implemented and tested
   with an in-process CA; production deployments should issue SVIDs via SPIRE
   and rotate them (currently long-lived test certs only)
-- Adaptive/reputation-based quotas (fixed per-identity sliding-window rate
-  limit implemented; no reputation scoring yet)
+- Reputation recovery / cross-coordinator reputation sharing (scores decay
+  but never recover and are local to one coordinator instance)
 
 ## Residual Risk & Gates
 

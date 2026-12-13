@@ -30,7 +30,7 @@ append-only audit log. Covers `pkg/` (core) and `ee/` (governance boundary).
 | Auction flooding / capability-card spam | DoS | TB1 | Rate limits; reputation decay + floor | `TestThrottleLimits`, `TestPerIdentityRateLimit`, `TestReputationDecay` |
 | Malformed TaskBid crashes coordinator | DoS | TB1 | Strict schema validation; fuzzed decode path | `FuzzTaskBidDecode` |
 | Core feature gated by `ee/` license check | Elevation | TB3 | `ee/` optional; license guard fails open for core | CI ee-removal step |
-| Tenant data crosses boundary in federation | Elevation | TB2 | Tenant-scoped SPIFFE IDs; isolation tests | planned (federation not yet implemented) |
+| Tenant data crosses boundary in federation | Elevation | TB2 | `WithTrustDomain` pins registration to one SPIFFE trust domain; signed reputation snapshots share worst-case scores cross-coordinator | `TestTenantIsolation`, `TestReputationSnapshotSharing` |
 
 ## Coverage Status
 
@@ -66,7 +66,13 @@ Implemented and verified:
   covered by `TestAuctionOverMTLS` including a rejected cross-identity
   reveal on the wire
 - Byzantine quorum equivocation detection — `consensus.Verify`, exercised by
-  `TestSwarmAccuracyUnderFaults` (20 agents, 30% faulty)
+  `TestSwarmAccuracyUnderFaults` (20 agents, 30% faulty) and
+  `TestQuorumDetectsEquivocation`
+- Tenant isolation — `WithTrustDomain` restricts registration to a single
+  SPIFFE trust domain; covered by `TestTenantIsolation`
+- Cross-coordinator reputation sharing — signed `federation.Snapshot`
+  exports merge with min semantics (worst observed wins; no trust
+  laundering); covered by `TestReputationSnapshotSharing`
 - Deterministic outcomes — AgentID tie-break, covered by
   `TestDeterministicTieBreak` and `evals/fixtures/v1`
 
@@ -75,8 +81,9 @@ Queued (tracked in `TASKS.md`, required before M4):
 - SPIRE workload API integration — mTLS binding is implemented and tested
   with an in-process CA; production deployments should issue SVIDs via SPIRE
   and rotate them (currently long-lived test certs only)
-- Cross-coordinator reputation sharing (scores decay via violations and
-  recover via clean ops, but are local to one coordinator instance)
+- Federated clearing (reputation snapshots propagate signed and merge-min
+  via `pkg/federation`; coordinated cross-org *bidding* is not yet
+  implemented)
 
 ## Residual Risk & Gates
 

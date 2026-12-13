@@ -9,6 +9,8 @@ jobs:
         with:
           go-version: "1.23"
       - run: go vet ./... && go test -race ./...
+      - name: Fuzz smoke (decode path)
+        run: go test ./pkg/a2a/ -run FuzzTaskBidDecode -fuzz FuzzTaskBidDecode -fuzztime 60s
       - name: Demo smoke test
         run: go run ./cmd/swarmnet -agents 20 -faulty 6
       - name: Core builds and tests without ee/

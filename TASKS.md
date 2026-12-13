@@ -28,4 +28,6 @@
 - [x] Per-identity rate limiting: sliding-window op cap per agent — `WithRateLimit`, `TestPerIdentityRateLimit`
 - [x] Reputation decay: violation penalties decay trust, scale the rate limit, floor rejects chronic offenders — `WithReputation`, `TestReputationDecay`
 - [x] Reputation recovery: clean ops restore trust, capped at 1 — `WithReputationRecovery`, `TestReputationRecovery`
-- [ ] Cross-coordinator reputation sharing (scores are instance-local today)
+- [x] Tenant isolation: `WithTrustDomain` pins registration to a SPIFFE trust domain — `TestTenantIsolation`
+- [x] Cross-coordinator reputation sharing: signed `federation.Snapshot` + merge-min — `TestReputationSnapshotSharing`
+- [ ] Federated cross-org bidding (reputation syncs; coordinated clearing queued)

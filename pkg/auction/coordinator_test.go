@@ -524,6 +524,36 @@ func TestBidIdentityBinding(t *testing.T) {
 	}
 }
 
+func TestTenantIsolation(t *testing.T) {
+	l := audit.New()
+	c := NewCoordinator(l, WithTrustDomain("swarmnet"))
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+
+	// Foreign trust domain cannot register — directly or through a session.
+	foreign := a2a.CapabilityCard{AgentID: "x", SPIFFEID: "spiffe://other.org/x", Capabilities: []string{"bid"}}
+	foreign.Sign(priv)
+	if err := c.Register(foreign); err != ErrBadSPIFFE {
+		t.Fatalf("foreign register: %v, want ErrBadSPIFFE", err)
+	}
+	if err := c.Session("spiffe://other.org/x").Register(foreign); err != ErrBadSPIFFE {
+		t.Fatalf("foreign session register: %v, want ErrBadSPIFFE", err)
+	}
+
+	// Same trust domain registers and operates normally.
+	local := a2a.CapabilityCard{AgentID: "a", SPIFFEID: "spiffe://swarmnet/a", Capabilities: []string{"bid"}}
+	local.Sign(priv)
+	if err := c.Session("spiffe://swarmnet/a").Register(local); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Open("t", "bid"); err != nil {
+		t.Fatal(err)
+	}
+	bid := bidFor(t, "t", "a", 5, priv)
+	if err := c.Session("spiffe://swarmnet/a").Commit("t", "a", bid.Commitment()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestBoundSessionIdentity(t *testing.T) {
 	l := audit.New()
 	c := NewCoordinator(l)

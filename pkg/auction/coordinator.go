@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -50,6 +51,8 @@ type Coordinator struct {
 	repPenalty float64            // score subtracted per protocol violation
 	repRecover float64            // score restored per admitted clean op
 	repMin     float64            // score below this rejects the agent outright
+
+	trustDomain string // if set, only this SPIFFE trust domain may participate
 }
 
 type Option func(*Coordinator)
@@ -87,6 +90,12 @@ func WithReputationRecovery(rate float64) Option {
 	return func(c *Coordinator) { c.repRecover = rate }
 }
 
+// WithTrustDomain restricts registration and participation to a single
+// SPIFFE trust domain — the tenant-isolation boundary in federation.
+func WithTrustDomain(domain string) Option {
+	return func(c *Coordinator) { c.trustDomain = domain }
+}
+
 func NewCoordinator(l *audit.Log, opts ...Option) *Coordinator {
 	c := &Coordinator{
 		Log:     l,
@@ -110,7 +119,7 @@ func (c *Coordinator) Register(card a2a.CapabilityCard) error {
 	if !card.Verify() {
 		return ErrBadCard
 	}
-	if !a2a.ValidSPIFFE(card.SPIFFEID) {
+	if !a2a.ValidSPIFFE(card.SPIFFEID) || !inTrustDomain(card.SPIFFEID, c.trustDomain) {
 		return ErrBadSPIFFE
 	}
 	c.mu.Lock()
@@ -287,6 +296,32 @@ func (c *Coordinator) Reputation(agentID string) float64 {
 	return c.reputation(agentID)
 }
 
+// Reputations returns a copy of the decayed-score table — agents absent
+// from it are at the default 1.
+func (c *Coordinator) Reputations() map[string]float64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make(map[string]float64, len(c.rep))
+	for a, r := range c.rep {
+		out[a] = r
+	}
+	return out
+}
+
+// MergeReputation folds a peer coordinator's scores into the local table
+// with min semantics — an agent's trust is the worst any coordinator has
+// observed, so reconnecting can never launder a bad record.
+func (c *Coordinator) MergeReputation(scores map[string]float64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for a, r := range scores {
+		if r < c.reputation(a) {
+			c.rep[a] = r
+		}
+	}
+	c.Log.Append("rep-merge", []byte(fmt.Sprintf("agents=%d", len(scores))))
+}
+
 func (c *Coordinator) reputation(agentID string) float64 {
 	if r, ok := c.rep[agentID]; ok {
 		return r
@@ -340,6 +375,20 @@ func (c *Coordinator) allow(agentID string) bool {
 		}
 	}
 	return true
+}
+
+// inTrustDomain reports whether a spiffe://domain/path ID lives in domain.
+// An empty domain means the coordinator accepts all trust domains.
+func inTrustDomain(spiffeID, domain string) bool {
+	if domain == "" {
+		return true
+	}
+	rest, ok := strings.CutPrefix(spiffeID, "spiffe://")
+	if !ok {
+		return false
+	}
+	d, _, _ := strings.Cut(rest, "/")
+	return d == domain
 }
 
 func hasCapability(card a2a.CapabilityCard, want string) bool {

@@ -1,0 +1,44 @@
+# Changelog
+
+## [0.1.0] - 2026-12-13
+
+First working release: the A2A auction & consensus protocol, tested
+end-to-end between separate OS processes over mTLS.
+
+### Protocol core
+
+- `pkg/a2a` — ed25519-signed CapabilityCard / TaskBid / ConsensusResult,
+  SPIFFE ID validation, fuzzed decode path
+- `pkg/auction` — commit–reveal Vickrey coordinator: lifecycle gates,
+  capability matching, deterministic tie-break, dedup, throttle caps,
+  per-identity rate limiting, reputation decay + recovery
+- `pkg/consensus` — Byzantine n−f quorum; equivocators lose all votes,
+  identical rebroadcasts counted once, evidence audit-logged
+- `pkg/audit` — hash-chained append-only log; signature-bearing reveal
+  records make outcomes fully reconstructable
+- `pkg/transport` — mTLS SVID attestation (URI SAN → BoundSession), NDJSON
+  wire server + client, DevCA for local SVID issuance
+- `pkg/federation` — signed reputation snapshots, merge-min sharing,
+  trust-domain isolation (`WithTrustDomain`)
+
+### Binaries
+
+- `cmd/swarmnet` — in-process demo (20 agents, 30% Byzantine, quorum vote)
+- `cmd/swarmnetd` — coordinator daemon over mTLS
+- `cmd/agent` — agent client with persistent signing key
+
+### Verification
+
+- Benchmarks (seeded, tier-tagged `synthetic`): 61.5% cheaper than static
+  round-robin, 23.9% than modeled LLM baseline, 100% award accuracy,
+  ~1.7–3.6ms dispatch
+- `evals/fixtures/v1` — 4 edge-case fixtures + provenance manifest
+- Every named gate in `docs/THREAT_MODEL.md` has a real test or CI step
+- ADRs 0001–0003 in `docs/adr/`
+
+### Known limitations (honest)
+
+- Benchmarks are synthetic-tier; the LLM baseline is a statistical model,
+  not a live implementation
+- SVID issuance is dev-CA; SPIRE workload API integration is queued
+- Reputation syncs cross-coordinator; federated bidding does not

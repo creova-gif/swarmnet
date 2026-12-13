@@ -2,3 +2,5 @@
 vendor/
 *.test
 coverage.out
+*.pem
+ca-key.pem

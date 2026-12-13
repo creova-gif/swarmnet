@@ -45,6 +45,10 @@ Implemented and verified:
 - Auction lifecycle gates — closed auctions reject commits/reveals, duplicate
   commits/reveals rejected, capability matching enforced; covered by
   `TestLifecycleGates` / `TestCapabilityGate`
+- Lifecycle ownership — wire-opened auctions may only be settled by the
+  identity that opened them (or an authorized admin via `WithAdmins`), so a
+  participant cannot force premature settlement of others' auctions;
+  covered by `TestSessionLifecycleBinding`
 - Throttling — per-auction bidder cap, concurrent-open-auction cap, and
   per-identity sliding-window op rate limit (`WithMaxBidsPerAuction` /
   `WithMaxOpenAuctions` / `WithRateLimit`), covered by `TestThrottleLimits`

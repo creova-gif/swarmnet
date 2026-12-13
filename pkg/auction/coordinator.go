@@ -54,7 +54,9 @@ type Coordinator struct {
 
 	trustDomain string // if set, only this SPIFFE trust domain may participate
 
-	relayPeers map[string]bool // federated peer coordinator SPIFFE IDs
+	relayPeers map[string]bool   // federated peer coordinator SPIFFE IDs
+	openers    map[string]string // auctionID → SPIFFE ID that opened it ("" = unbound/in-process)
+	admins     map[string]bool   // SPIFFE IDs allowed to close any auction
 }
 
 type Option func(*Coordinator)
@@ -98,6 +100,16 @@ func WithTrustDomain(domain string) Option {
 	return func(c *Coordinator) { c.trustDomain = domain }
 }
 
+// WithAdmins authorizes SPIFFE IDs to open and close any auction regardless
+// of who opened it (ops tooling, test harnesses).
+func WithAdmins(spiffeIDs ...string) Option {
+	return func(c *Coordinator) {
+		for _, id := range spiffeIDs {
+			c.admins[id] = true
+		}
+	}
+}
+
 func NewCoordinator(l *audit.Log, opts ...Option) *Coordinator {
 	c := &Coordinator{
 		Log:        l,
@@ -111,6 +123,8 @@ func NewCoordinator(l *audit.Log, opts ...Option) *Coordinator {
 		now:        time.Now,
 		rep:        map[string]float64{},
 		relayPeers: map[string]bool{},
+		openers:    map[string]string{},
+		admins:     map[string]bool{},
 	}
 	for _, o := range opts {
 		o(c)
@@ -136,8 +150,14 @@ func (c *Coordinator) Register(card a2a.CapabilityCard) error {
 	return nil
 }
 
-// Open declares an auction and the capability bidders must hold.
+// Open declares an auction and the capability bidders must hold. The
+// unbound form is for in-process callers; over the wire use
+// BoundSession.Open so the opener's identity is recorded.
 func (c *Coordinator) Open(auctionID, requiredCapability string) error {
+	return c.openAuction(auctionID, requiredCapability, "")
+}
+
+func (c *Coordinator) openAuction(auctionID, requiredCapability, opener string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, dup := c.open[auctionID]; dup && !c.closed[auctionID] {
@@ -155,9 +175,20 @@ func (c *Coordinator) Open(auctionID, requiredCapability string) error {
 		}
 	}
 	c.open[auctionID] = requiredCapability
+	c.openers[auctionID] = opener
 	delete(c.closed, auctionID)
-	c.Log.Append("open", []byte(auctionID+"|"+requiredCapability))
+	c.Log.Append("open", []byte(auctionID+"|"+requiredCapability+"|"+opener))
 	return nil
+}
+
+// closeable reports whether peer may settle auctionID: the recorded opener
+// or an admin. Auctions opened unbound (in-process) are closeable by anyone.
+func (c *Coordinator) closeable(auctionID, peer string) bool {
+	opener, ok := c.openers[auctionID]
+	if !ok {
+		return false
+	}
+	return opener == "" || opener == peer || c.admins[peer]
 }
 
 func (c *Coordinator) Commit(auctionID, agentID string, commit [32]byte) error {

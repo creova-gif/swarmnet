@@ -643,3 +643,31 @@ func BenchmarkDispatch(b *testing.B) {
 		}
 	}
 }
+
+func TestSessionLifecycleBinding(t *testing.T) {
+	c := NewCoordinator(audit.New())
+	s0 := c.Session("spiffe://swarmnet/s0")
+	s1 := c.Session("spiffe://swarmnet/s1")
+
+	// Wire-opened auctions may only be closed by the opener or an admin.
+	if err := s0.Open("lc", "bid"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s1.Close("lc"); err != ErrPeerMismatch {
+		t.Fatalf("non-opener close: %v, want ErrPeerMismatch", err)
+	}
+	if _, err := s0.Close("lc"); err == nil || err != ErrNoBids {
+		t.Fatalf("opener close should reach settlement: %v", err)
+	}
+
+	// Admins can close someone else's auction.
+	c2 := NewCoordinator(audit.New(), WithAdmins("spiffe://swarmnet/admin"))
+	opener := c2.Session("spiffe://swarmnet/s0")
+	admin := c2.Session("spiffe://swarmnet/admin")
+	if err := opener.Open("lc2", "bid"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admin.Close("lc2"); err != ErrNoBids {
+		t.Fatalf("admin close should reach settlement: %v", err)
+	}
+}

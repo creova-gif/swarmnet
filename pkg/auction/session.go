@@ -30,6 +30,21 @@ func (c *Coordinator) peerOf(agentID string) (string, bool) {
 	return card.SPIFFEID, ok
 }
 
+// Open declares an auction attributed to this session's identity; only that
+// peer (or an admin) may later close it.
+func (s *BoundSession) Open(auctionID, requiredCapability string) error {
+	return s.c.openAuction(auctionID, requiredCapability, s.peer)
+}
+
+// Close settles an auction. Wire-opened auctions may only be closed by the
+// identity that opened them or an authorized admin.
+func (s *BoundSession) Close(auctionID string) (*a2a.ConsensusResult, error) {
+	if !s.c.closeable(auctionID, s.peer) {
+		return nil, ErrPeerMismatch
+	}
+	return s.c.Close(auctionID)
+}
+
 // Register rejects cards whose SPIFFE ID does not match the session's
 // transport-authenticated peer identity.
 func (s *BoundSession) Register(card a2a.CapabilityCard) error {

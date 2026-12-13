@@ -98,7 +98,7 @@ func (s *Server) handle(raw net.Conn) {
 			}
 			enc.Encode(reply{OK: true, Peer: peer})
 		case "open":
-			if err := s.Coord.Open(req.Auction, req.Capability); err != nil {
+			if err := sess.Open(req.Auction, req.Capability); err != nil {
 				fail(err)
 				continue
 			}
@@ -144,7 +144,7 @@ func (s *Server) handle(raw net.Conn) {
 			}
 			enc.Encode(reply{OK: true})
 		case "close":
-			res, err := s.Coord.Close(req.Auction)
+			res, err := sess.Close(req.Auction)
 			if err != nil {
 				fail(err)
 				continue

@@ -12,8 +12,8 @@ import (
 	"testing"
 
 	"github.com/creova-gif/swarmnet/pkg/a2a"
-	"github.com/creova-gif/swarmnet/pkg/audit"
 	"github.com/creova-gif/swarmnet/pkg/auction"
+	"github.com/creova-gif/swarmnet/pkg/audit"
 )
 
 type client struct {
@@ -46,12 +46,12 @@ func (c *client) call(t *testing.T, req request) reply {
 }
 
 func TestAuctionOverMTLS(t *testing.T) {
-	ca, caPriv, pool := newCA(t)
-	serverCert := svid(t, ca, caPriv, "spiffe://swarmnet/coordinator", "swarmnet.test")
+	ca := newCA(t)
+	serverCert := svid(t, ca, "spiffe://swarmnet/coordinator", "swarmnet.test")
 
 	coord := auction.NewCoordinator(audit.New())
-	srv := NewServer(coord, pool, serverCert)
-	ln, err := tls.Listen("tcp", "127.0.0.1:0", ServerConfig(pool, serverCert))
+	srv := NewServer(coord, ca.Pool, serverCert)
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", ServerConfig(ca.Pool, serverCert))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,8 +64,8 @@ func TestAuctionOverMTLS(t *testing.T) {
 	clients := make([]*client, 2)
 	for i := range clients {
 		spiffe := fmt.Sprintf("spiffe://swarmnet/agent-%d", i)
-		cert := svid(t, ca, caPriv, spiffe, "")
-		clients[i] = dialServer(t, pool, cert, addr)
+		cert := svid(t, ca, spiffe, "")
+		clients[i] = dialServer(t, ca.Pool, cert, addr)
 		_, priv, _ := ed25519.GenerateKey(rand.Reader)
 		privs[i] = priv
 		card := a2a.CapabilityCard{

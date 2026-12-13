@@ -4,76 +4,34 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
-	"math/big"
 	"net"
-	"net/url"
 	"testing"
-	"time"
 
 	"github.com/creova-gif/swarmnet/pkg/a2a"
-	"github.com/creova-gif/swarmnet/pkg/audit"
 	"github.com/creova-gif/swarmnet/pkg/auction"
+	"github.com/creova-gif/swarmnet/pkg/audit"
 )
 
-var serial int64
-
-func newCA(t *testing.T) (*x509.Certificate, ed25519.PrivateKey, *x509.CertPool) {
+func newCA(t *testing.T) *DevCA {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	ca, err := NewDevCA()
 	if err != nil {
 		t.Fatal(err)
 	}
-	tmpl := &x509.Certificate{
-		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: "swarmnet-test-ca"},
-		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().Add(time.Hour),
-		IsCA:                  true,
-		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
-		BasicConstraintsValid: true,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, pub, priv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ca, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pool := x509.NewCertPool()
-	pool.AddCert(ca)
-	return ca, priv, pool
+	return ca
 }
 
-func svid(t *testing.T, ca *x509.Certificate, caPriv ed25519.PrivateKey, spiffe, dns string) tls.Certificate {
+func svid(t *testing.T, ca *DevCA, spiffe, dns string) tls.Certificate {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	var dnsNames []string
+	if dns != "" {
+		dnsNames = []string{dns}
+	}
+	cert, err := ca.Issue(spiffe, dnsNames...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	serial++
-	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(serial),
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
-		DNSNames:     []string{dns},
-	}
-	if spiffe != "" {
-		u, err := url.Parse(spiffe)
-		if err != nil {
-			t.Fatal(err)
-		}
-		tmpl.URIs = []*url.URL{u}
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca, pub, caPriv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: priv}
+	return cert
 }
 
 func dial(t *testing.T, serverCfg, clientCfg *tls.Config) (*tls.Conn, *tls.Conn) {
@@ -94,11 +52,11 @@ func dial(t *testing.T, serverCfg, clientCfg *tls.Config) (*tls.Conn, *tls.Conn)
 }
 
 func TestMTLSSessionBinding(t *testing.T) {
-	ca, caPriv, pool := newCA(t)
-	serverCert := svid(t, ca, caPriv, "spiffe://swarmnet/coordinator", "swarmnet.test")
-	clientCert := svid(t, ca, caPriv, "spiffe://swarmnet/agent-00", "")
+	ca := newCA(t)
+	serverCert := svid(t, ca, "spiffe://swarmnet/coordinator", "swarmnet.test")
+	clientCert := svid(t, ca, "spiffe://swarmnet/agent-00", "")
 
-	server, _ := dial(t, ServerConfig(pool, serverCert), ClientConfig(pool, clientCert, "swarmnet.test"))
+	server, _ := dial(t, ServerConfig(ca.Pool, serverCert), ClientConfig(ca.Pool, clientCert, "swarmnet.test"))
 
 	coord := auction.NewCoordinator(audit.New())
 	sess, err := Session(coord, server)
@@ -121,11 +79,11 @@ func TestMTLSSessionBinding(t *testing.T) {
 }
 
 func TestNoSVIDRejected(t *testing.T) {
-	ca, caPriv, pool := newCA(t)
-	serverCert := svid(t, ca, caPriv, "spiffe://swarmnet/coordinator", "swarmnet.test")
-	plainCert := svid(t, ca, caPriv, "", "") // no SPIFFE URI SAN
+	ca := newCA(t)
+	serverCert := svid(t, ca, "spiffe://swarmnet/coordinator", "swarmnet.test")
+	plainCert := svid(t, ca, "", "") // no SPIFFE URI SAN
 
-	server, _ := dial(t, ServerConfig(pool, serverCert), ClientConfig(pool, plainCert, "swarmnet.test"))
+	server, _ := dial(t, ServerConfig(ca.Pool, serverCert), ClientConfig(ca.Pool, plainCert, "swarmnet.test"))
 	coord := auction.NewCoordinator(audit.New())
 	if _, err := Session(coord, server); err != ErrNoSVID {
 		t.Fatalf("session without SVID: %v, want ErrNoSVID", err)

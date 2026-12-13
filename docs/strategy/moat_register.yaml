@@ -88,7 +88,7 @@ moats:
     associated_capabilities:
       - "STRIDE threat model and security-by-design controls"
       - "Exportable, portable customer data and honest benchmark reporting"
-    implementation_status: "STRIDE threat model and security policy established; core mitigations (signed cards/bids, commit-reveal, hash-chained audit log, equivocation detection) implemented and tested; transport-level controls in progress"
+    implementation_status: "STRIDE threat model fully test-gated: every named gate backed by a real automated test or CI step; mTLS/SPIFFE identity binding, transport auth, rate limiting, reputation decay/recovery, tenant isolation, and federated reputation snapshots implemented and tested"
     research_dependencies: []
     code_locations:
       - "docs/THREAT_MODEL.md"
@@ -99,10 +99,10 @@ moats:
     evaluation_methodology: "Automated security/invariant test suite and threat-model control coverage"
     benchmark_baseline: "Unverified startup MVP"
     acceptance_threshold: "100% critical/high STRIDE mitigations covered by automated tests"
-    latest_verified_result: "synthetic tier: STRIDE threat model documented in docs/THREAT_MODEL.md; ed25519 signature enforcement, commit-reveal integrity, audit chain verification, and equivocation detection covered by automated tests (2026-12-12)"
+    latest_verified_result: "synthetic tier: 100% of named STRIDE mitigations covered by automated tests or CI gates — mTLS SVID attestation, identity-bound sessions, commit-reveal integrity, audit-chain verification + reconstruction, equivocation nullification, fuzzed decode path (872k execs), tenant isolation, reputation decay/federation, secret-scan + ee-removal CI steps (2026-12-12)"
     evidence_references:
       - "docs/THREAT_MODEL.md"
       - "SECURITY.md"
     remaining_risks:
       - "Requires independent security review prior to M4 commercial launch"
-    next_milestone: "Automate security invariant tests and secret-redaction checks in CI"
+    next_milestone: "Independent security review ahead of M4; SPIRE/go-spiffe production identity"

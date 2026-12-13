@@ -3,7 +3,7 @@
 repo: "swarmnet"
 product_name: "SwarmNet: Open-Core A2A Multi-Agent Auction & Consensus Protocol"
 license_model: "open-core"
-last_audited: "2026-12-11"
+last_audited: "2026-12-13"
 summary: "- **Full Spec:** [SwarmNet: Open-Core A2A Multi-Agent Auction & Consensus Protocol](https://docs.google.com/document/d/11MR0X3KZh7Kog4Wi81cWNHHcgxNgHkQzAeEfN2iIMAE/edit?usp=drivesdk&ouid=110227624285917376281)"
 
 moats:
@@ -106,3 +106,35 @@ moats:
     remaining_risks:
       - "Requires independent security review prior to M4 commercial launch"
     next_milestone: "Independent security review ahead of M4; SPIRE/go-spiffe production identity"
+
+  - id: "swarmnet-moat-network-effects"
+    category: "network_effects"
+    priority: "secondary"
+    maturity_gate: "M2"
+    strategic_objective: "Each federated coordinator adds bid liquidity and reputation coverage for every participant, making the network more valuable as org count grows."
+    competitive_hypothesis: "A federated auction network with portable reputation is harder to displace than a single-tenant auction service — leaving means losing both bid liquidity and accumulated trust."
+    associated_capabilities:
+      - "Authorized peer-coordinator bid relay with cryptographic re-verification (ADR 0004)"
+      - "Signed reputation snapshots with merge-min sharing across trust domains"
+      - "Tenant isolation via SPIFFE trust domains"
+    implementation_status: "Federated bid relay and reputation snapshot sharing implemented and tested over mTLS (TestFederatedRelayOverMTLS, TestReputationSnapshotSharing); multi-org deployment unproven"
+    research_dependencies: []
+    code_locations:
+      - "pkg/federation/"
+      - "pkg/auction/relay.go"
+      - "docs/adr/0004-federated-bid-relay.md"
+    required_datasets: []
+    ip_implications: "Open protocol with network accumulated on top; defensibility is the deployed graph, not the code"
+    commercial_value: "Cross-org liquidity and portable trust are the strongest durable moat once adoption compounds."
+    evaluation_methodology: "Over-the-wire federation tests; future adoption metrics (peer count, relay volume, reputation coverage)"
+    benchmark_baseline: "Single-coordinator in-process auctions"
+    acceptance_threshold: "Two+ production coordinators relaying bids and reputation across distinct trust domains"
+    latest_verified_result: "synthetic tier: org-b agent's bid relayed through peer SVID into org-a auction over real mTLS and settled correctly; unauthorized relays rejected (2026-12-13)"
+    evidence_references:
+      - "pkg/federation/relay_test.go"
+      - "docs/adr/0004-federated-bid-relay.md"
+      - "docs/THREAT_MODEL.md"
+    remaining_risks:
+      - "Value depends on multi-org adoption that does not yet exist — M3 requires a live two-org deployment"
+      - "Relay orchestration is manual; no discovery or automatic propagation layer yet"
+    next_milestone: "Second-org pilot deployment exercising relay + reputation sync between two live coordinators"

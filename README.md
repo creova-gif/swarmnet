@@ -16,7 +16,9 @@ go run ./cmd/swarmnet -agents 20 -faulty 6 -seed 42
 go run ./benchmarks
 
 # Coordinator daemon over mTLS (dev CA + key written to ca.pem/ca-key.pem)
-go run ./cmd/swarmnetd -addr 127.0.0.1:8443 -ca-key-out ca-key.pem
+# -audit persists the audit log: replayed at boot, fsynced per event
+go run ./cmd/swarmnetd -addr 127.0.0.1:8443 -ca-key-out ca-key.pem \
+  -audit audit.jsonl
 
 # An agent process over the wire (separate terminal)
 go run ./cmd/agent -ca-cert ca.pem -ca-key ca-key.pem \
@@ -30,6 +32,27 @@ Agents connect over mutual TLS presenting a SPIFFE SVID; every protocol
 operation is bound to the transport-authenticated identity. See
 `docs/THREAT_MODEL.md` for the security model and `docs/adr/` for design
 decisions.
+
+## Federation
+
+Coordinators in different SPIFFE trust domains federate two ways:
+
+- **Reputation sharing** — signed snapshots propagate merge-min, so a bad
+  actor's low reputation follows it across orgs but cannot be laundered
+  upward (`Coordinator.ExportReputation`/`ImportReputation`).
+- **Bid relay** — an authorized peer coordinator pushes its local bids into
+  a remote auction. The host re-verifies the card signature, bid signature,
+  and commitment binding for every relayed entry, so a peer can censor but
+  never forge (ADR 0004):
+
+```go
+coord := auction.NewCoordinator(log,
+    auction.WithFederatedPeers("spiffe://org-b/coord-b"))
+// ... serve via transport.NewServer; the peer pushes with client.Relay(entry)
+// or relays a whole auction with federation.RelayAuction(client, coord, id)
+```
+
+## Layout
 
 ## Layout
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.0] - 2026-12-13
 
 - `pkg/audit` — durable persistence: JSONL sink + verified replay
   (`Load`/`Sink`); `swarmnetd -audit` replays at boot and fsyncs each event
@@ -9,7 +9,11 @@
   coordinators push (card, commitment, reveal) triples across trust domains;
   every entry re-verified at the host (peer trust limited to liveness),
   covered by `TestFederatedRelayOverMTLS`
+- `pkg/auction` — lifecycle ownership: wire-opened auctions settle only for
+  the opener's SPIFFE identity or an authorized admin (`WithAdmins`,
+  `TestSessionLifecycleBinding`)
 - ADR 0004 (federation trust model)
+- `docs/strategy/moat_register.yaml` — network-effects moat at honest M2
 
 ## [0.1.0] - 2026-12-13
 

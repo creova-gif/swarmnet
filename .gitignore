@@ -4,3 +4,8 @@ vendor/
 coverage.out
 *.pem
 ca-key.pem
+
+# build outputs
+/swarmnetd
+/swarmnet
+/agent

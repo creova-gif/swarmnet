@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net/url"
 	"sync/atomic"
@@ -82,4 +83,42 @@ func (d *DevCA) Issue(spiffeID string, dnsNames ...string) (tls.Certificate, err
 // CertPEM returns the CA certificate PEM clients need to trust the server.
 func (d *DevCA) CertPEM() []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: d.Cert.Raw})
+}
+
+// KeyPEM returns the CA private key PEM. Dev only: whoever holds it can
+// mint arbitrary SVIDs, so it must never leave the local machine.
+func (d *DevCA) KeyPEM() ([]byte, error) {
+	der, err := x509.MarshalPKCS8PrivateKey(d.Key)
+	if err != nil {
+		return nil, err
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), nil
+}
+
+// LoadDevCA reconstructs a DevCA from its cert and key PEMs, so dev clients
+// can self-issue SVIDs against a running dev-mode coordinator.
+func LoadDevCA(certPEM, keyPEM []byte) (*DevCA, error) {
+	cb, _ := pem.Decode(certPEM)
+	if cb == nil {
+		return nil, errors.New("transport: bad CA cert PEM")
+	}
+	cert, err := x509.ParseCertificate(cb.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	kb, _ := pem.Decode(keyPEM)
+	if kb == nil {
+		return nil, errors.New("transport: bad CA key PEM")
+	}
+	key, err := x509.ParsePKCS8PrivateKey(kb.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	priv, ok := key.(ed25519.PrivateKey)
+	if !ok {
+		return nil, errors.New("transport: CA key is not ed25519")
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(cert)
+	return &DevCA{Cert: cert, Key: priv, Pool: pool}, nil
 }

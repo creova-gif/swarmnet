@@ -1,0 +1,142 @@
+// Command agent is a swarmnet client: it self-issues a dev SVID, connects
+// to a swarmnetd coordinator over mTLS, and runs protocol ops.
+//
+// Dev only: SVID issuance requires the coordinator's dev CA key (see
+// swarmnetd -ca-key-out). Production agents hold SPIRE-issued SVIDs.
+package main
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"flag"
+	"log"
+	"os"
+
+	"github.com/creova-gif/swarmnet/pkg/a2a"
+	"github.com/creova-gif/swarmnet/pkg/transport"
+)
+
+func main() {
+	addr := flag.String("addr", "127.0.0.1:8443", "coordinator address")
+	caCert := flag.String("ca-cert", "ca.pem", "dev CA cert PEM")
+	caKey := flag.String("ca-key", "", "dev CA key PEM (for self-issuing the SVID)")
+	serverName := flag.String("server-name", "swarmnet.test", "TLS server name")
+	spiffe := flag.String("spiffe", "", "agent SPIFFE ID, e.g. spiffe://swarmnet/agent-0 (required)")
+	agent := flag.String("agent", "", "agent ID (required)")
+	capability := flag.String("capability", "bid", "advertised capability")
+	keyFile := flag.String("key", "", "agent signing key PEM; generated+persisted on first use (required for bid after register)")
+	op := flag.String("op", "register", "register|open|bid|settle")
+	auction := flag.String("auction", "task-1", "auction ID")
+	price := flag.Float64("price", 10, "bid price")
+	flag.Parse()
+	if *spiffe == "" || *agent == "" {
+		log.Fatal("-spiffe and -agent are required")
+	}
+
+	certPEM, err := os.ReadFile(*caCert)
+	if err != nil {
+		log.Fatal(err)
+	}
+	keyPEM, err := os.ReadFile(*caKey)
+	if err != nil {
+		log.Fatalf("dev mode needs -ca-key (%v)", err)
+	}
+	ca, err := transport.LoadDevCA(certPEM, keyPEM)
+	if err != nil {
+		log.Fatal(err)
+	}
+	cert, err := ca.Issue(*spiffe)
+	if err != nil {
+		log.Fatal(err)
+	}
+	cl, err := transport.Dial(*addr, transport.ClientConfig(ca.Pool, cert, *serverName))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer cl.CloseConn()
+
+	priv := signingKey(*keyFile)
+	card := a2a.CapabilityCard{
+		AgentID:      *agent,
+		SPIFFEID:     *spiffe,
+		Capabilities: []string{*capability},
+		CostPerTask:  *price,
+	}
+	card.Sign(priv)
+
+	out := map[string]any{"op": *op}
+	switch *op {
+	case "register":
+		peer, err := cl.Register(card)
+		if err != nil {
+			log.Fatal(err)
+		}
+		out["peer"] = peer
+	case "open":
+		if err := cl.Open(*auction, *capability); err != nil {
+			log.Fatal(err)
+		}
+		out["auction"] = *auction
+	case "bid":
+		bid := &a2a.TaskBid{AuctionID: *auction, AgentID: *agent, Price: *price}
+		if _, err := rand.Read(bid.Nonce[:]); err != nil {
+			log.Fatal(err)
+		}
+		bid.Sign(priv)
+		if err := cl.Commit(*auction, *agent, bid.Commitment()); err != nil {
+			log.Fatal(err)
+		}
+		if err := cl.Reveal(bid); err != nil {
+			log.Fatal(err)
+		}
+		out["auction"] = *auction
+		out["price"] = *price
+	case "settle":
+		res, err := cl.Settle(*auction)
+		if err != nil {
+			log.Fatal(err)
+		}
+		out["result"] = res
+	default:
+		log.Fatalf("unknown op %q", *op)
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(out); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// signingKey loads the agent's persistent ed25519 key, generating and
+// storing it on first use. Identity must survive across invocations or
+// later signed messages will not match the registered card.
+func signingKey(path string) ed25519.PrivateKey {
+	if path == "" {
+		_, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			log.Fatal(err)
+		}
+		return priv
+	}
+	if der, err := os.ReadFile(path); err == nil {
+		b, _ := pem.Decode(der)
+		key, err := x509.ParsePKCS8PrivateKey(b.Bytes)
+		if err != nil {
+			log.Fatalf("parse %s: %v", path, err)
+		}
+		return key.(ed25519.PrivateKey)
+	}
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		log.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600); err != nil {
+		log.Fatal(err)
+	}
+	return priv
+}

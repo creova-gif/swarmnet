@@ -22,6 +22,7 @@ import (
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8443", "listen address")
 	caOut := flag.String("ca-out", "ca.pem", "where to write the dev CA PEM")
+	keyOut := flag.String("ca-key-out", "", "dev only: also write the CA private key PEM so agents can self-issue SVIDs")
 	rateOps := flag.Int("rate-ops", 100, "per-agent op limit per window")
 	flag.Parse()
 
@@ -35,6 +36,16 @@ func main() {
 	}
 	if err := os.WriteFile(*caOut, ca.CertPEM(), 0o600); err != nil {
 		log.Fatal(err)
+	}
+	if *keyOut != "" {
+		kp, err := ca.KeyPEM()
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := os.WriteFile(*keyOut, kp, 0o600); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Fprintln(os.Stderr, "warning: dev CA key written — anyone holding it can mint SVIDs; dev use only")
 	}
 
 	coord := auction.NewCoordinator(

@@ -15,8 +15,15 @@ go run ./cmd/swarmnet -agents 20 -faulty 6 -seed 42
 # Reproducible benchmark vs static + LLM-wrapper baselines
 go run ./benchmarks
 
-# Coordinator daemon over mTLS (dev CA written to ca.pem)
-go run ./cmd/swarmnetd -addr 127.0.0.1:8443
+# Coordinator daemon over mTLS (dev CA + key written to ca.pem/ca-key.pem)
+go run ./cmd/swarmnetd -addr 127.0.0.1:8443 -ca-key-out ca-key.pem
+
+# An agent process over the wire (separate terminal)
+go run ./cmd/agent -ca-cert ca.pem -ca-key ca-key.pem \
+  -spiffe spiffe://swarmnet/agent-0 -agent agent-0 -key a0.key -op register
+go run ./cmd/agent -ca-cert ca.pem -ca-key ca-key.pem \
+  -spiffe spiffe://swarmnet/agent-0 -agent agent-0 -key a0.key \
+  -op bid -auction task-1 -price 10
 ```
 
 Agents connect over mutual TLS presenting a SPIFFE SVID; every protocol

@@ -1,0 +1,77 @@
+package transport
+
+import (
+	"crypto/tls"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net"
+
+	"github.com/creova-gif/swarmnet/pkg/a2a"
+)
+
+// Client is an agent's connection to a coordinator Server over mTLS.
+type Client struct {
+	conn net.Conn
+	enc  *json.Encoder
+	dec  *json.Decoder
+}
+
+// Dial connects to a coordinator and completes the mTLS handshake.
+func Dial(addr string, cfg *tls.Config) (*Client, error) {
+	conn, err := tls.Dial("tcp", addr, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{conn: conn, enc: json.NewEncoder(conn), dec: json.NewDecoder(conn)}, nil
+}
+
+// CloseConn releases the connection. (Named to avoid colliding with the
+// auction "close" op.)
+func (c *Client) CloseConn() error { return c.conn.Close() }
+
+func (c *Client) call(req request) (reply, error) {
+	if err := c.enc.Encode(req); err != nil {
+		return reply{}, err
+	}
+	var r reply
+	if err := c.dec.Decode(&r); err != nil {
+		return reply{}, err
+	}
+	if !r.OK {
+		return r, errors.New(r.Error)
+	}
+	return r, nil
+}
+
+// Peer returns the SPIFFE ID the server attested for this connection on
+// its first register reply.
+func (c *Client) Register(card a2a.CapabilityCard) (string, error) {
+	r, err := c.call(request{Op: "register", Card: &card})
+	return r.Peer, err
+}
+
+func (c *Client) Open(auctionID, capability string) error {
+	_, err := c.call(request{Op: "open", Auction: auctionID, Capability: capability})
+	return err
+}
+
+func (c *Client) Commit(auctionID, agentID string, commit [32]byte) error {
+	_, err := c.call(request{Op: "commit", Auction: auctionID, Agent: agentID,
+		Commit: base64.StdEncoding.EncodeToString(commit[:])})
+	return err
+}
+
+func (c *Client) Reveal(bid *a2a.TaskBid) error {
+	_, err := c.call(request{Op: "reveal", Bid: bid})
+	return err
+}
+
+// Settle closes the auction and returns the consensus result.
+func (c *Client) Settle(auctionID string) (*a2a.ConsensusResult, error) {
+	r, err := c.call(request{Op: "close", Auction: auctionID})
+	if err != nil {
+		return nil, err
+	}
+	return r.Result, nil
+}

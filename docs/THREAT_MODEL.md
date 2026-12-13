@@ -49,9 +49,12 @@ Implemented and verified:
   (`WithMaxBidsPerAuction` / `WithMaxOpenAuctions`), covered by
   `TestThrottleLimits`
 - Transport-identity binding — `BoundSession` pins every operation to the
-  transport-authenticated SPIFFE ID (mTLS SVID URI SAN in production);
-  cross-identity register/commit/reveal rejected, covered by
-  `TestBoundSessionIdentity`
+  transport-authenticated SPIFFE ID; cross-identity register/commit/reveal
+  rejected, covered by `TestBoundSessionIdentity`
+- mTLS SVID attestation — `pkg/transport` extracts the SPIFFE ID from the
+  verified client certificate's URI SAN after the TLS 1.3 handshake and
+  produces the `BoundSession`; covered by `TestMTLSSessionBinding` and
+  `TestNoSVIDRejected` (in-process CA, no external deps)
 - Byzantine quorum equivocation detection — `consensus.Verify`, exercised by
   `TestSwarmAccuracyUnderFaults` (20 agents, 30% faulty)
 - Deterministic outcomes — AgentID tie-break, covered by
@@ -59,9 +62,9 @@ Implemented and verified:
 
 Queued (tracked in `TASKS.md`, required before M4):
 
-- mTLS SVID attestation source (the `BoundSession` contract is enforced, but
-  peer IDs are currently caller-supplied; production wiring = SPIRE/go-spiffe
-  workload API feeding the URI SAN into `Coordinator.Session`)
+- SPIRE workload API integration — mTLS binding is implemented and tested
+  with an in-process CA; production deployments should issue SVIDs via SPIRE
+  and rotate them (currently long-lived test certs only)
 - Per-identity rate limiting / reputation gates (volume caps exist; adaptive
   per-agent quotas do not)
 

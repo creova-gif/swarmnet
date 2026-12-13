@@ -61,6 +61,10 @@ Implemented and verified:
   verified client certificate's URI SAN after the TLS 1.3 handshake and
   produces the `BoundSession`; covered by `TestMTLSSessionBinding` and
   `TestNoSVIDRejected` (in-process CA, no external deps)
+- Wire protocol — `transport.Server` serves the full auction flow
+  (register/open/commit/reveal/close) as NDJSON over mTLS; end-to-end
+  covered by `TestAuctionOverMTLS` including a rejected cross-identity
+  reveal on the wire
 - Byzantine quorum equivocation detection — `consensus.Verify`, exercised by
   `TestSwarmAccuracyUnderFaults` (20 agents, 30% faulty)
 - Deterministic outcomes — AgentID tie-break, covered by

@@ -1,0 +1,136 @@
+package transport
+
+import (
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+
+	"github.com/creova-gif/swarmnet/pkg/a2a"
+	"github.com/creova-gif/swarmnet/pkg/auction"
+)
+
+// Server exposes a coordinator to agents over mutually-authenticated TLS.
+// Protocol: newline-delimited JSON requests, one JSON reply each.
+type Server struct {
+	Coord *auction.Coordinator
+	cfg   *tls.Config
+}
+
+// NewServer returns a Server requiring client SVIDs rooted in ca.
+func NewServer(coord *auction.Coordinator, ca *x509.CertPool, cert tls.Certificate) *Server {
+	return &Server{Coord: coord, cfg: ServerConfig(ca, cert)}
+}
+
+// ListenAndServe accepts connections on addr until the listener errors.
+func (s *Server) ListenAndServe(addr string) error {
+	ln, err := tls.Listen("tcp", addr, s.cfg)
+	if err != nil {
+		return err
+	}
+	return s.Serve(ln)
+}
+
+// Serve accepts connections from ln until it is closed.
+func (s *Server) Serve(ln net.Listener) error {
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			return err
+		}
+		go s.handle(conn)
+	}
+}
+
+type request struct {
+	Op         string             `json:"op"`
+	Card       *a2a.CapabilityCard `json:"card,omitempty"`
+	Auction    string             `json:"auction,omitempty"`
+	Agent      string             `json:"agent,omitempty"`
+	Capability string             `json:"capability,omitempty"`
+	Commit     string             `json:"commit,omitempty"` // base64
+	Bid        *a2a.TaskBid       `json:"bid,omitempty"`
+}
+
+type reply struct {
+	OK     bool                  `json:"ok"`
+	Error  string                `json:"error,omitempty"`
+	Result *a2a.ConsensusResult  `json:"result,omitempty"`
+	Peer   string                `json:"peer,omitempty"`
+}
+
+func (s *Server) handle(raw net.Conn) {
+	defer raw.Close()
+	conn, ok := raw.(*tls.Conn)
+	if !ok {
+		return
+	}
+	sess, err := Session(s.Coord, conn)
+	if err != nil {
+		return // unauthenticated or no SVID: drop silently
+	}
+	peer, _ := PeerSPIFFE(conn.ConnectionState())
+	dec := json.NewDecoder(io.LimitReader(conn, 1<<20))
+	enc := json.NewEncoder(conn)
+	fail := func(e error) { enc.Encode(reply{OK: false, Error: e.Error()}) }
+	for {
+		var req request
+		if err := dec.Decode(&req); err != nil {
+			return // EOF or malformed: end the session
+		}
+		switch req.Op {
+		case "register":
+			if req.Card == nil {
+				fail(errors.New("missing card"))
+				continue
+			}
+			if err := sess.Register(*req.Card); err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true, Peer: peer})
+		case "open":
+			if err := s.Coord.Open(req.Auction, req.Capability); err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true})
+		case "commit":
+			raw32, err := base64.StdEncoding.DecodeString(req.Commit)
+			if err != nil || len(raw32) != 32 {
+				fail(errors.New("bad commitment encoding"))
+				continue
+			}
+			var c32 [32]byte
+			copy(c32[:], raw32)
+			if err := sess.Commit(req.Auction, req.Agent, c32); err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true})
+		case "reveal":
+			if req.Bid == nil {
+				fail(errors.New("missing bid"))
+				continue
+			}
+			if err := sess.Reveal(req.Bid); err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true})
+		case "close":
+			res, err := s.Coord.Close(req.Auction)
+			if err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true, Result: res})
+		default:
+			fail(fmt.Errorf("unknown op %q", req.Op))
+		}
+	}
+}

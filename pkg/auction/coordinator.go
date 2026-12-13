@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/creova-gif/swarmnet/pkg/a2a"
 	"github.com/creova-gif/swarmnet/pkg/audit"
@@ -23,6 +24,7 @@ var (
 	ErrDuplicateReveal   = errors.New("auction: duplicate reveal")
 	ErrMissingCapability = errors.New("auction: agent lacks required capability")
 	ErrThrottle          = errors.New("auction: throttle limit exceeded")
+	ErrRateLimited       = errors.New("auction: agent rate limit exceeded")
 )
 
 type Coordinator struct {
@@ -36,6 +38,11 @@ type Coordinator struct {
 	reveals map[string]map[string]*a2a.TaskBid
 	maxBids int // per-auction bidder cap, 0 = unlimited
 	maxOpen int // concurrent open auction cap, 0 = unlimited
+
+	rateOps    int // per-agent op limit within rateWindow, 0 = unlimited
+	rateWindow time.Duration
+	opLog      map[string][]time.Time
+	now        func() time.Time
 }
 
 type Option func(*Coordinator)
@@ -48,6 +55,14 @@ func WithMaxOpenAuctions(n int) Option {
 	return func(c *Coordinator) { c.maxOpen = n }
 }
 
+// WithRateLimit caps an agent's commit/reveal operations to n per window.
+func WithRateLimit(n int, window time.Duration) Option {
+	return func(c *Coordinator) {
+		c.rateOps = n
+		c.rateWindow = window
+	}
+}
+
 func NewCoordinator(l *audit.Log, opts ...Option) *Coordinator {
 	c := &Coordinator{
 		Log:     l,
@@ -57,6 +72,8 @@ func NewCoordinator(l *audit.Log, opts ...Option) *Coordinator {
 		closed:  map[string]bool{},
 		commits: map[string]map[string][32]byte{},
 		reveals: map[string]map[string]*a2a.TaskBid{},
+		opLog:   map[string][]time.Time{},
+		now:     time.Now,
 	}
 	for _, o := range opts {
 		o(c)
@@ -123,6 +140,9 @@ func (c *Coordinator) Commit(auctionID, agentID string, commit [32]byte) error {
 	if req != "" && !hasCapability(card, req) {
 		return ErrMissingCapability
 	}
+	if !c.allow(agentID) {
+		return ErrRateLimited
+	}
 	m := c.commits[auctionID]
 	if m == nil {
 		m = map[string][32]byte{}
@@ -162,6 +182,9 @@ func (c *Coordinator) Reveal(bid *a2a.TaskBid) error {
 	}
 	if c.commits[bid.AuctionID][bid.AgentID] != bid.Commitment() {
 		return ErrCommitMismatch
+	}
+	if !c.allow(bid.AgentID) {
+		return ErrRateLimited
 	}
 	r := c.reveals[bid.AuctionID]
 	if r == nil {
@@ -215,6 +238,28 @@ func (c *Coordinator) Close(auctionID string) (*a2a.ConsensusResult, error) {
 	c.Log.Append("result", []byte(fmt.Sprintf(
 		"%s|%s|%f|%d", res.AuctionID, res.WinnerID, res.ClearingPrice, res.TotalBids)))
 	return res, nil
+}
+
+// allow records a commit/reveal op for agentID and reports whether it is
+// within the per-identity sliding-window rate limit. Caller holds c.mu.
+func (c *Coordinator) allow(agentID string) bool {
+	if c.rateOps <= 0 {
+		return true
+	}
+	cutoff := c.now().Add(-c.rateWindow)
+	ts := c.opLog[agentID]
+	kept := ts[:0]
+	for _, t := range ts {
+		if t.After(cutoff) {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) >= c.rateOps {
+		c.opLog[agentID] = kept
+		return false
+	}
+	c.opLog[agentID] = append(kept, c.now())
+	return true
 }
 
 func hasCapability(card a2a.CapabilityCard, want string) bool {

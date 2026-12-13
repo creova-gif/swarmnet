@@ -45,9 +45,10 @@ Implemented and verified:
 - Auction lifecycle gates — closed auctions reject commits/reveals, duplicate
   commits/reveals rejected, capability matching enforced; covered by
   `TestLifecycleGates` / `TestCapabilityGate`
-- Throttling — per-auction bidder cap and concurrent-open-auction cap
-  (`WithMaxBidsPerAuction` / `WithMaxOpenAuctions`), covered by
-  `TestThrottleLimits`
+- Throttling — per-auction bidder cap, concurrent-open-auction cap, and
+  per-identity sliding-window op rate limit (`WithMaxBidsPerAuction` /
+  `WithMaxOpenAuctions` / `WithRateLimit`), covered by `TestThrottleLimits`
+  and `TestPerIdentityRateLimit`
 - Transport-identity binding — `BoundSession` pins every operation to the
   transport-authenticated SPIFFE ID; cross-identity register/commit/reveal
   rejected, covered by `TestBoundSessionIdentity`
@@ -65,8 +66,8 @@ Queued (tracked in `TASKS.md`, required before M4):
 - SPIRE workload API integration — mTLS binding is implemented and tested
   with an in-process CA; production deployments should issue SVIDs via SPIRE
   and rotate them (currently long-lived test certs only)
-- Per-identity rate limiting / reputation gates (volume caps exist; adaptive
-  per-agent quotas do not)
+- Adaptive/reputation-based quotas (fixed per-identity sliding-window rate
+  limit implemented; no reputation scoring yet)
 
 ## Residual Risk & Gates
 

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/creova-gif/swarmnet/pkg/a2a"
 	"github.com/creova-gif/swarmnet/pkg/audit"
@@ -181,6 +182,39 @@ func TestThrottleLimits(t *testing.T) {
 		if i == 2 && err != ErrThrottle {
 			t.Fatalf("third commit: %v, want ErrThrottle", err)
 		}
+	}
+}
+
+func TestPerIdentityRateLimit(t *testing.T) {
+	l := audit.New()
+	c := NewCoordinator(l, WithRateLimit(2, time.Minute))
+	now := time.Unix(0, 0)
+	c.now = func() time.Time { return now }
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	card := a2a.CapabilityCard{AgentID: "a", SPIFFEID: "spiffe://swarmnet/a", Capabilities: []string{"bid"}}
+	card.Sign(priv)
+	if err := c.Register(card); err != nil {
+		t.Fatal(err)
+	}
+	for _, auc := range []string{"a1", "a2"} {
+		if err := c.Open(auc, "bid"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b1 := bidFor(t, "a1", "a", 1, priv)
+	b2 := bidFor(t, "a2", "a", 1, priv)
+	if err := c.Commit("a1", "a", b1.Commitment()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Reveal(b1); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Commit("a2", "a", b2.Commitment()); err != ErrRateLimited {
+		t.Fatalf("third op inside window: %v, want ErrRateLimited", err)
+	}
+	now = now.Add(2 * time.Minute)
+	if err := c.Commit("a2", "a", b2.Commitment()); err != nil {
+		t.Fatalf("op after window expired: %v", err)
 	}
 }
 

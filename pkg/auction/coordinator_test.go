@@ -184,6 +184,54 @@ func TestThrottleLimits(t *testing.T) {
 	}
 }
 
+func TestBoundSessionIdentity(t *testing.T) {
+	l := audit.New()
+	c := NewCoordinator(l)
+	privs := make([]ed25519.PrivateKey, 2)
+	sessions := []*BoundSession{
+		c.Session("spiffe://swarmnet/s0"),
+		c.Session("spiffe://swarmnet/s1"),
+	}
+	for i := range privs {
+		_, priv, _ := ed25519.GenerateKey(rand.Reader)
+		privs[i] = priv
+		card := a2a.CapabilityCard{
+			AgentID:      fmt.Sprintf("s%d", i),
+			SPIFFEID:     fmt.Sprintf("spiffe://swarmnet/s%d", i),
+			Capabilities: []string{"bid"},
+		}
+		card.Sign(priv)
+		if err := sessions[i].Register(card); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A session cannot register a card claiming a different SPIFFE identity.
+	card := a2a.CapabilityCard{AgentID: "imp", SPIFFEID: "spiffe://swarmnet/s0", Capabilities: []string{"bid"}}
+	card.Sign(privs[1])
+	if err := sessions[1].Register(card); err != ErrPeerMismatch {
+		t.Fatalf("cross-identity register: %v, want ErrPeerMismatch", err)
+	}
+
+	if err := c.Open("s", "bid"); err != nil {
+		t.Fatal(err)
+	}
+	// A session cannot commit or reveal under another agent's identity.
+	bid := bidFor(t, "s", "s0", 1, privs[0])
+	if err := sessions[1].Commit("s", "s0", bid.Commitment()); err != ErrPeerMismatch {
+		t.Fatalf("cross-identity commit: %v, want ErrPeerMismatch", err)
+	}
+	if err := sessions[0].Commit("s", "s0", bid.Commitment()); err != nil {
+		t.Fatal(err)
+	}
+	if err := sessions[1].Reveal(bid); err != ErrPeerMismatch {
+		t.Fatalf("cross-identity reveal: %v, want ErrPeerMismatch", err)
+	}
+	if err := sessions[0].Reveal(bid); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Dispatch = Commit + Reveal + Close per auction. Reports ns/op; the
 // <15ms TASKS.md gate leaves orders of magnitude of headroom.
 func BenchmarkDispatch(b *testing.B) {

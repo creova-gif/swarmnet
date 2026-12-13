@@ -48,6 +48,10 @@ Implemented and verified:
 - Throttling — per-auction bidder cap and concurrent-open-auction cap
   (`WithMaxBidsPerAuction` / `WithMaxOpenAuctions`), covered by
   `TestThrottleLimits`
+- Transport-identity binding — `BoundSession` pins every operation to the
+  transport-authenticated SPIFFE ID (mTLS SVID URI SAN in production);
+  cross-identity register/commit/reveal rejected, covered by
+  `TestBoundSessionIdentity`
 - Byzantine quorum equivocation detection — `consensus.Verify`, exercised by
   `TestSwarmAccuracyUnderFaults` (20 agents, 30% faulty)
 - Deterministic outcomes — AgentID tie-break, covered by
@@ -55,8 +59,9 @@ Implemented and verified:
 
 Queued (tracked in `TASKS.md`, required before M4):
 
-- SPIFFE/mTLS transport binding (ID format validated at registration; the
-  transport layer pinning card ↔ peer identity is not yet implemented)
+- mTLS SVID attestation source (the `BoundSession` contract is enforced, but
+  peer IDs are currently caller-supplied; production wiring = SPIRE/go-spiffe
+  workload API feeding the URI SAN into `Coordinator.Session`)
 - Per-identity rate limiting / reputation gates (volume caps exist; adaptive
   per-agent quotas do not)
 

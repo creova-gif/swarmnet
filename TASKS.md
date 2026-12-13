@@ -19,5 +19,6 @@
 ## Next — M2 → M3 (Verified Advantage)
 
 - [ ] Live baseline data: run benchmark against a real LLM-wrapper implementation (current baseline is a statistical model) and/or pilot-tier data
-- [ ] SPIFFE/mTLS transport binding for registration and bids (docs/THREAT_MODEL.md TB1/TB2)
+- [x] Transport-identity binding: `BoundSession` enforces peer-SPIFFE == claimed identity on register/commit/reveal — `pkg/auction/session.go`, `TestBoundSessionIdentity` (SVID attestation source via SPIRE still queued)
+- [ ] SPIRE/go-spiffe workload API integration feeding real mTLS SVIDs into `Coordinator.Session` (docs/THREAT_MODEL.md TB1/TB2)
 - [ ] Per-identity rate limiting / reputation gate (volume caps exist; adaptive quotas queued)

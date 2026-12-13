@@ -8,6 +8,7 @@ import (
 	"net"
 
 	"github.com/creova-gif/swarmnet/pkg/a2a"
+	"github.com/creova-gif/swarmnet/pkg/auction"
 )
 
 // Client is an agent's connection to a coordinator Server over mTLS.
@@ -64,6 +65,14 @@ func (c *Client) Commit(auctionID, agentID string, commit [32]byte) error {
 
 func (c *Client) Reveal(bid *a2a.TaskBid) error {
 	_, err := c.call(request{Op: "reveal", Bid: bid})
+	return err
+}
+
+// Relay pushes one federated bid proof (card + commitment + reveal) to the
+// peer coordinator. The caller's SVID must be authorized as a federated peer.
+func (c *Client) Relay(e auction.RelayEntry) error {
+	_, err := c.call(request{Op: "relay", Card: &e.Card, Bid: e.Bid,
+		Commit: base64.StdEncoding.EncodeToString(e.Commit[:])})
 	return err
 }
 

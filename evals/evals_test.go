@@ -13,8 +13,8 @@ import (
 	"testing"
 
 	"github.com/creova-gif/swarmnet/pkg/a2a"
-	"github.com/creova-gif/swarmnet/pkg/audit"
 	"github.com/creova-gif/swarmnet/pkg/auction"
+	"github.com/creova-gif/swarmnet/pkg/audit"
 )
 
 type fixture struct {

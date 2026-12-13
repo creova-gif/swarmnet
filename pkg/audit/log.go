@@ -3,6 +3,8 @@ package audit
 import (
 	"crypto/sha256"
 	"errors"
+	"fmt"
+	"io"
 	"sync"
 )
 
@@ -17,9 +19,11 @@ type Event struct {
 }
 
 type Log struct {
-	mu     sync.Mutex
-	events []Event
-	head   [32]byte
+	mu      sync.Mutex
+	events  []Event
+	head    [32]byte
+	sink    io.Writer
+	sinkErr error
 }
 
 func New() *Log { return &Log{} }
@@ -40,6 +44,11 @@ func (l *Log) Append(typ string, payload []byte) Event {
 	}
 	l.events = append(l.events, ev)
 	l.head = sum
+	if l.sink != nil && l.sinkErr == nil {
+		if _, err := l.sink.Write(encode(ev)); err != nil {
+			l.sinkErr = fmt.Errorf("%w: %v", ErrSinkFailed, err)
+		}
+	}
 	return ev
 }
 

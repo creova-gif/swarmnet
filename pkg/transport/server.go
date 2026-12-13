@@ -26,6 +26,10 @@ func NewServer(coord *auction.Coordinator, ca *x509.CertPool, cert tls.Certifica
 	return &Server{Coord: coord, cfg: ServerConfig(ca, cert)}
 }
 
+// Config returns the server's TLS configuration for callers that manage their
+// own listener lifecycle.
+func (s *Server) Config() *tls.Config { return s.cfg }
+
 // ListenAndServe accepts connections on addr until the listener errors.
 func (s *Server) ListenAndServe(addr string) error {
 	ln, err := tls.Listen("tcp", addr, s.cfg)
@@ -47,20 +51,20 @@ func (s *Server) Serve(ln net.Listener) error {
 }
 
 type request struct {
-	Op         string             `json:"op"`
+	Op         string              `json:"op"`
 	Card       *a2a.CapabilityCard `json:"card,omitempty"`
-	Auction    string             `json:"auction,omitempty"`
-	Agent      string             `json:"agent,omitempty"`
-	Capability string             `json:"capability,omitempty"`
-	Commit     string             `json:"commit,omitempty"` // base64
-	Bid        *a2a.TaskBid       `json:"bid,omitempty"`
+	Auction    string              `json:"auction,omitempty"`
+	Agent      string              `json:"agent,omitempty"`
+	Capability string              `json:"capability,omitempty"`
+	Commit     string              `json:"commit,omitempty"` // base64
+	Bid        *a2a.TaskBid        `json:"bid,omitempty"`
 }
 
 type reply struct {
-	OK     bool                  `json:"ok"`
-	Error  string                `json:"error,omitempty"`
-	Result *a2a.ConsensusResult  `json:"result,omitempty"`
-	Peer   string                `json:"peer,omitempty"`
+	OK     bool                 `json:"ok"`
+	Error  string               `json:"error,omitempty"`
+	Result *a2a.ConsensusResult `json:"result,omitempty"`
+	Peer   string               `json:"peer,omitempty"`
 }
 
 func (s *Server) handle(raw net.Conn) {
@@ -118,6 +122,23 @@ func (s *Server) handle(raw net.Conn) {
 				continue
 			}
 			if err := sess.Reveal(req.Bid); err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true})
+		case "relay":
+			if req.Card == nil || req.Bid == nil {
+				fail(errors.New("missing card or bid"))
+				continue
+			}
+			raw32, err := base64.StdEncoding.DecodeString(req.Commit)
+			if err != nil || len(raw32) != 32 {
+				fail(errors.New("bad commitment encoding"))
+				continue
+			}
+			var c32 [32]byte
+			copy(c32[:], raw32)
+			if err := sess.Relay(auction.RelayEntry{Card: *req.Card, Commit: c32, Bid: req.Bid}); err != nil {
 				fail(err)
 				continue
 			}

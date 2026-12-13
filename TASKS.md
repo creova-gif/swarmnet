@@ -30,4 +30,4 @@
 - [x] Reputation recovery: clean ops restore trust, capped at 1 — `WithReputationRecovery`, `TestReputationRecovery`
 - [x] Tenant isolation: `WithTrustDomain` pins registration to a SPIFFE trust domain — `TestTenantIsolation`
 - [x] Cross-coordinator reputation sharing: signed `federation.Snapshot` + merge-min — `TestReputationSnapshotSharing`
-- [ ] Federated cross-org bidding (reputation syncs; coordinated clearing queued)
+- [x] Federated cross-org bidding via authorized peer relay (ADR 0004; reputation syncs separately)

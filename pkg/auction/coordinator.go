@@ -53,6 +53,8 @@ type Coordinator struct {
 	repMin     float64            // score below this rejects the agent outright
 
 	trustDomain string // if set, only this SPIFFE trust domain may participate
+
+	relayPeers map[string]bool // federated peer coordinator SPIFFE IDs
 }
 
 type Option func(*Coordinator)
@@ -98,16 +100,17 @@ func WithTrustDomain(domain string) Option {
 
 func NewCoordinator(l *audit.Log, opts ...Option) *Coordinator {
 	c := &Coordinator{
-		Log:     l,
-		cards:   map[string]a2a.CapabilityCard{},
-		spiffes: map[string]string{},
-		open:    map[string]string{},
-		closed:  map[string]bool{},
-		commits: map[string]map[string][32]byte{},
-		reveals: map[string]map[string]*a2a.TaskBid{},
-		opLog:   map[string][]time.Time{},
-		now:     time.Now,
-		rep:     map[string]float64{},
+		Log:        l,
+		cards:      map[string]a2a.CapabilityCard{},
+		spiffes:    map[string]string{},
+		open:       map[string]string{},
+		closed:     map[string]bool{},
+		commits:    map[string]map[string][32]byte{},
+		reveals:    map[string]map[string]*a2a.TaskBid{},
+		opLog:      map[string][]time.Time{},
+		now:        time.Now,
+		rep:        map[string]float64{},
+		relayPeers: map[string]bool{},
 	}
 	for _, o := range opts {
 		o(c)
@@ -383,12 +386,17 @@ func inTrustDomain(spiffeID, domain string) bool {
 	if domain == "" {
 		return true
 	}
+	return trustDomainOf(spiffeID) == domain
+}
+
+// trustDomainOf extracts the domain from a spiffe://domain/path ID.
+func trustDomainOf(spiffeID string) string {
 	rest, ok := strings.CutPrefix(spiffeID, "spiffe://")
 	if !ok {
-		return false
+		return ""
 	}
 	d, _, _ := strings.Cut(rest, "/")
-	return d == domain
+	return d
 }
 
 func hasCapability(card a2a.CapabilityCard, want string) bool {

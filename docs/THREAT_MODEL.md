@@ -81,9 +81,10 @@ Queued (tracked in `TASKS.md`, required before M4):
 - SPIRE workload API integration — mTLS binding is implemented and tested
   with an in-process CA; production deployments should issue SVIDs via SPIRE
   and rotate them (currently long-lived test certs only)
-- Federated clearing (reputation snapshots propagate signed and merge-min
-  via `pkg/federation`; coordinated cross-org *bidding* is not yet
-  implemented)
+- Federated relay hardening — cross-org bidding ships via authorized-peer
+  relays with full cryptographic re-verification (ADR 0004,
+  `TestFederatedRelayOverMTLS`); remaining gap is production-grade peer
+  rotation + relay observability, not trust enforcement
 
 ## Residual Risk & Gates
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+- `pkg/audit` — durable persistence: JSONL sink + verified replay
+  (`Load`/`Sink`); `swarmnetd -audit` replays at boot and fsyncs each event
+- `swarmnetd` — graceful shutdown on SIGINT/SIGTERM
+- `pkg/auction` + `pkg/federation` — federated bid relay: authorized peer
+  coordinators push (card, commitment, reveal) triples across trust domains;
+  every entry re-verified at the host (peer trust limited to liveness),
+  covered by `TestFederatedRelayOverMTLS`
+- ADR 0004 (federation trust model)
+
 ## [0.1.0] - 2026-12-13
 
 First working release: the A2A auction & consensus protocol, tested
@@ -41,4 +52,5 @@ end-to-end between separate OS processes over mTLS.
 - Benchmarks are synthetic-tier; the LLM baseline is a statistical model,
   not a live implementation
 - SVID issuance is dev-CA; SPIRE workload API integration is queued
-- Reputation syncs cross-coordinator; federated bidding does not
+- Reputation syncs cross-coordinator via signed snapshots; federated
+  bidding landed post-tag (see Unreleased)

@@ -13,10 +13,11 @@
 - [x] SPIFFE ID format validation + uniqueness at registration (transport pinning still queued) — `pkg/a2a.ValidSPIFFE`
 - [x] Generic LLM-wrapper baseline in `benchmarks/` (modeled ungrounded estimates): 23.9% cost savings vs. LLM baseline, 100% vs 40% award accuracy
 - [x] `evals/`: versioned edge-case fixtures with provenance manifest — `evals/fixtures/v1` (4 fixtures, replayed by `evals_test.go`)
+- [x] Volume throttling: per-auction bidder cap + concurrent-open-auction cap — `pkg/auction` options, `TestThrottleLimits`
+- [x] CI gates: `TestCoreWithoutEE` step (build+test with `ee/` removed) + secret-redaction grep scan + demo smoke test
 
 ## Next — M2 → M3 (Verified Advantage)
 
 - [ ] Live baseline data: run benchmark against a real LLM-wrapper implementation (current baseline is a statistical model) and/or pilot-tier data
 - [ ] SPIFFE/mTLS transport binding for registration and bids (docs/THREAT_MODEL.md TB1/TB2)
-- [ ] CI: `TestCoreWithoutEE` gate + secret-redaction check
-- [ ] Registration throttling / reputation gate
+- [ ] Per-identity rate limiting / reputation gate (volume caps exist; adaptive quotas queued)

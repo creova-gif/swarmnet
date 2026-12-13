@@ -22,6 +22,7 @@ var (
 	ErrDuplicateCommit   = errors.New("auction: duplicate commitment")
 	ErrDuplicateReveal   = errors.New("auction: duplicate reveal")
 	ErrMissingCapability = errors.New("auction: agent lacks required capability")
+	ErrThrottle          = errors.New("auction: throttle limit exceeded")
 )
 
 type Coordinator struct {
@@ -33,10 +34,22 @@ type Coordinator struct {
 	closed  map[string]bool
 	commits map[string]map[string][32]byte
 	reveals map[string]map[string]*a2a.TaskBid
+	maxBids int // per-auction bidder cap, 0 = unlimited
+	maxOpen int // concurrent open auction cap, 0 = unlimited
 }
 
-func NewCoordinator(l *audit.Log) *Coordinator {
-	return &Coordinator{
+type Option func(*Coordinator)
+
+func WithMaxBidsPerAuction(n int) Option {
+	return func(c *Coordinator) { c.maxBids = n }
+}
+
+func WithMaxOpenAuctions(n int) Option {
+	return func(c *Coordinator) { c.maxOpen = n }
+}
+
+func NewCoordinator(l *audit.Log, opts ...Option) *Coordinator {
+	c := &Coordinator{
 		Log:     l,
 		cards:   map[string]a2a.CapabilityCard{},
 		spiffes: map[string]string{},
@@ -45,6 +58,10 @@ func NewCoordinator(l *audit.Log) *Coordinator {
 		commits: map[string]map[string][32]byte{},
 		reveals: map[string]map[string]*a2a.TaskBid{},
 	}
+	for _, o := range opts {
+		o(c)
+	}
+	return c
 }
 
 func (c *Coordinator) Register(card a2a.CapabilityCard) error {
@@ -71,6 +88,17 @@ func (c *Coordinator) Open(auctionID, requiredCapability string) error {
 	defer c.mu.Unlock()
 	if _, dup := c.open[auctionID]; dup && !c.closed[auctionID] {
 		return fmt.Errorf("auction: %s already open", auctionID)
+	}
+	if c.maxOpen > 0 {
+		live := 0
+		for id := range c.open {
+			if !c.closed[id] {
+				live++
+			}
+		}
+		if live >= c.maxOpen {
+			return ErrThrottle
+		}
 	}
 	c.open[auctionID] = requiredCapability
 	delete(c.closed, auctionID)
@@ -102,6 +130,9 @@ func (c *Coordinator) Commit(auctionID, agentID string, commit [32]byte) error {
 	}
 	if _, dup := m[agentID]; dup {
 		return ErrDuplicateCommit
+	}
+	if c.maxBids > 0 && len(m) >= c.maxBids {
+		return ErrThrottle
 	}
 	m[agentID] = commit
 	rec := append([]byte(auctionID+"|"+agentID), commit[:]...)

@@ -45,6 +45,9 @@ Implemented and verified:
 - Auction lifecycle gates — closed auctions reject commits/reveals, duplicate
   commits/reveals rejected, capability matching enforced; covered by
   `TestLifecycleGates` / `TestCapabilityGate`
+- Throttling — per-auction bidder cap and concurrent-open-auction cap
+  (`WithMaxBidsPerAuction` / `WithMaxOpenAuctions`), covered by
+  `TestThrottleLimits`
 - Byzantine quorum equivocation detection — `consensus.Verify`, exercised by
   `TestSwarmAccuracyUnderFaults` (20 agents, 30% faulty)
 - Deterministic outcomes — AgentID tie-break, covered by
@@ -54,9 +57,8 @@ Queued (tracked in `TASKS.md`, required before M4):
 
 - SPIFFE/mTLS transport binding (ID format validated at registration; the
   transport layer pinning card ↔ peer identity is not yet implemented)
-- Registration throttling / reputation gates
-- Secret-redaction CI check
-- `TestCoreWithoutEE` gate in CI
+- Per-identity rate limiting / reputation gates (volume caps exist; adaptive
+  per-agent quotas do not)
 
 ## Residual Risk & Gates
 

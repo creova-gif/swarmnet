@@ -149,6 +149,41 @@ func TestCapabilityGate(t *testing.T) {
 	}
 }
 
+func TestThrottleLimits(t *testing.T) {
+	l := audit.New()
+	c := NewCoordinator(l, WithMaxBidsPerAuction(2), WithMaxOpenAuctions(1))
+	privs := make([]ed25519.PrivateKey, 3)
+	for i := range privs {
+		_, priv, _ := ed25519.GenerateKey(rand.Reader)
+		privs[i] = priv
+		card := a2a.CapabilityCard{
+			AgentID:      fmt.Sprintf("t%d", i),
+			SPIFFEID:     fmt.Sprintf("spiffe://swarmnet/t%d", i),
+			Capabilities: []string{"bid"},
+		}
+		card.Sign(priv)
+		if err := c.Register(card); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.Open("one", "bid"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Open("two", "bid"); err != ErrThrottle {
+		t.Fatalf("second open: %v, want ErrThrottle", err)
+	}
+	for i := range privs {
+		bid := bidFor(t, "one", fmt.Sprintf("t%d", i), 1, privs[i])
+		err := c.Commit("one", bid.AgentID, bid.Commitment())
+		if i < 2 && err != nil {
+			t.Fatal(err)
+		}
+		if i == 2 && err != ErrThrottle {
+			t.Fatalf("third commit: %v, want ErrThrottle", err)
+		}
+	}
+}
+
 // Dispatch = Commit + Reveal + Close per auction. Reports ns/op; the
 // <15ms TASKS.md gate leaves orders of magnitude of headroom.
 func BenchmarkDispatch(b *testing.B) {

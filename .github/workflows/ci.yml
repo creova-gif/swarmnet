@@ -9,3 +9,14 @@ jobs:
         with:
           go-version: "1.23"
       - run: go vet ./... && go test -race ./...
+      - name: Demo smoke test
+        run: go run ./cmd/swarmnet -agents 20 -faulty 6
+      - name: Core builds and tests without ee/
+        run: |
+          mv ee /tmp/swarmnet-ee
+          go build ./...
+          go test -race ./pkg/... ./cmd/... ./benchmarks/... ./evals/...
+      - name: Secret hygiene scan
+        run: |
+          ! grep -rInE --exclude-dir=.git \
+            '(BEGIN (RSA |EC |OPENSSH |PGP )?PRIVATE KEY|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36,}|xox[baprs]-[A-Za-z0-9-]+|svx_ent_[A-Za-z0-9]{8,})' .

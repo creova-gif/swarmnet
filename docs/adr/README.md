@@ -1,0 +1,10 @@
+# Architecture Decision Records
+
+| # | Decision | Status |
+| - | :------- | :----- |
+| 0001 | [Commit–reveal sealed-bid Vickrey auction](0001-sealed-bid-vickrey.md) | Accepted |
+| 0002 | [Byzantine quorum with equivocation nullification](0002-byzantine-quorum.md) | Accepted |
+| 0003 | [Transport-identity binding via BoundSession](0003-transport-identity-binding.md) | Accepted |
+
+Format: context → decision → consequences → alternatives. Add one ADR per
+significant design choice, per `AGENTS.md`.

@@ -48,6 +48,7 @@ type Coordinator struct {
 
 	rep        map[string]float64 // per-agent trust score in (0,1], default 1
 	repPenalty float64            // score subtracted per protocol violation
+	repRecover float64            // score restored per admitted clean op
 	repMin     float64            // score below this rejects the agent outright
 }
 
@@ -78,6 +79,12 @@ func WithReputation(min, penalty float64) Option {
 		c.repMin = min
 		c.repPenalty = penalty
 	}
+}
+
+// WithReputationRecovery restores rate points of trust per admitted clean
+// op, capped at 1 — decayed agents can earn their limit back.
+func WithReputationRecovery(rate float64) Option {
+	return func(c *Coordinator) { c.repRecover = rate }
 }
 
 func NewCoordinator(l *audit.Log, opts ...Option) *Coordinator {
@@ -325,6 +332,13 @@ func (c *Coordinator) allow(agentID string) bool {
 		return false
 	}
 	c.opLog[agentID] = append(kept, c.now())
+	if c.repRecover > 0 {
+		if r := c.reputation(agentID) + c.repRecover; r < 1 {
+			c.rep[agentID] = r
+		} else {
+			delete(c.rep, agentID)
+		}
+	}
 	return true
 }
 

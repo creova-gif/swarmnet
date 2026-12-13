@@ -263,6 +263,53 @@ func TestReputationDecay(t *testing.T) {
 	}
 }
 
+func TestReputationRecovery(t *testing.T) {
+	l := audit.New()
+	c := NewCoordinator(l, WithRateLimit(10, time.Minute), WithReputation(0.5, 0.3), WithReputationRecovery(0.1))
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	card := a2a.CapabilityCard{AgentID: "a", SPIFFEID: "spiffe://swarmnet/a", Capabilities: []string{"bid"}}
+	card.Sign(priv)
+	if err := c.Register(card); err != nil {
+		t.Fatal(err)
+	}
+
+	bid := bidFor(t, "r1", "a", 1, priv)
+	if err := c.Open("r1", "bid"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Commit("r1", "a", [32]byte{0xde, 0xad}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Reveal(bid); err != ErrCommitMismatch {
+		t.Fatalf("violation: %v, want ErrCommitMismatch", err)
+	}
+	if r := c.Reputation("a"); math.Abs(r-0.7) > 1e-9 {
+		t.Fatalf("rep after violation = %v, want 0.7", r)
+	}
+
+	// Three clean ops on a fresh auction restore 0.3, capped at the rep map.
+	if err := c.Open("r2", "bid"); err != nil {
+		t.Fatal(err)
+	}
+	clean := bidFor(t, "r2", "a", 1, priv)
+	if err := c.Commit("r2", "a", clean.Commitment()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Reveal(clean); err != nil {
+		t.Fatal(err)
+	}
+	clean2 := bidFor(t, "r2", "a", 2, priv) // second op-set via another auction
+	if err := c.Open("r3", "bid"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Commit("r3", "a", clean2.Commitment()); err != nil {
+		t.Fatal(err)
+	}
+	if r := c.Reputation("a"); math.Abs(r-1.0) > 1e-9 {
+		t.Fatalf("rep after clean ops = %v, want 1.0", r)
+	}
+}
+
 func TestBoundSessionIdentity(t *testing.T) {
 	l := audit.New()
 	c := NewCoordinator(l)

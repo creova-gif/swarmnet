@@ -24,4 +24,5 @@
 - [ ] SPIRE/go-spiffe workload API integration for production SVID issuance + rotation (docs/THREAT_MODEL.md TB1/TB2)
 - [x] Per-identity rate limiting: sliding-window op cap per agent — `WithRateLimit`, `TestPerIdentityRateLimit`
 - [x] Reputation decay: violation penalties decay trust, scale the rate limit, floor rejects chronic offenders — `WithReputation`, `TestReputationDecay`
-- [ ] Reputation recovery + cross-coordinator sharing (scores decay-only and instance-local today)
+- [x] Reputation recovery: clean ops restore trust, capped at 1 — `WithReputationRecovery`, `TestReputationRecovery`
+- [ ] Cross-coordinator reputation sharing (scores are instance-local today)

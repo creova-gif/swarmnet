@@ -51,8 +51,9 @@ Implemented and verified:
   and `TestPerIdentityRateLimit`
 - Reputation decay — protocol violations (bad signature, commitment
   mismatch) decay an agent's trust score; the score scales its effective
-  rate limit and a floor rejects chronic offenders (`WithReputation`),
-  covered by `TestReputationDecay`
+  rate limit and a floor rejects chronic offenders (`WithReputation`,
+  `WithReputationRecovery`), covered by `TestReputationDecay` and
+  `TestReputationRecovery`
 - Transport-identity binding — `BoundSession` pins every operation to the
   transport-authenticated SPIFFE ID; cross-identity register/commit/reveal
   rejected, covered by `TestBoundSessionIdentity`
@@ -70,8 +71,8 @@ Queued (tracked in `TASKS.md`, required before M4):
 - SPIRE workload API integration — mTLS binding is implemented and tested
   with an in-process CA; production deployments should issue SVIDs via SPIRE
   and rotate them (currently long-lived test certs only)
-- Reputation recovery / cross-coordinator reputation sharing (scores decay
-  but never recover and are local to one coordinator instance)
+- Cross-coordinator reputation sharing (scores decay via violations and
+  recover via clean ops, but are local to one coordinator instance)
 
 ## Residual Risk & Gates
 

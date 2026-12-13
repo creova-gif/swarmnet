@@ -13,8 +13,8 @@ import (
 	"os"
 
 	"github.com/creova-gif/swarmnet/pkg/a2a"
-	"github.com/creova-gif/swarmnet/pkg/audit"
 	"github.com/creova-gif/swarmnet/pkg/auction"
+	"github.com/creova-gif/swarmnet/pkg/audit"
 	"github.com/creova-gif/swarmnet/pkg/consensus"
 )
 
@@ -31,6 +31,7 @@ func main() {
 	type a struct {
 		priv ed25519.PrivateKey
 		card a2a.CapabilityCard
+		sess *auction.BoundSession
 	}
 	fleet := make([]a, *agents)
 	for i := range fleet {
@@ -45,10 +46,11 @@ func main() {
 			CostPerTask:  5 + 25*rng.Float64(),
 		}
 		card.Sign(priv)
-		if err := c.Register(card); err != nil {
+		sess := c.Session(card.SPIFFEID)
+		if err := sess.Register(card); err != nil {
 			panic(err)
 		}
-		fleet[i] = a{priv: priv, card: card}
+		fleet[i] = a{priv: priv, card: card, sess: sess}
 	}
 
 	if err := c.Open("demo-task", "bid"); err != nil {
@@ -61,7 +63,7 @@ func main() {
 			panic(err)
 		}
 		bid.Sign(ag.priv)
-		if err := c.Commit("demo-task", bid.AgentID, bid.Commitment()); err != nil {
+		if err := ag.sess.Commit("demo-task", bid.AgentID, bid.Commitment()); err != nil {
 			panic(err)
 		}
 		if i < *faulty && i%2 == 0 { // half the faulty set forges its reveal
@@ -70,7 +72,7 @@ func main() {
 		if i < *faulty && i%2 == 1 { // half withholds
 			continue
 		}
-		if err := c.Reveal(bid); err == nil {
+		if err := ag.sess.Reveal(bid); err == nil {
 			revealed++
 		}
 	}
@@ -102,13 +104,13 @@ func main() {
 	out := consensus.Verify(res, votes, cards, *agents, l)
 
 	report := map[string]any{
-		"auction":          res,
-		"valid_reveals":    revealed,
-		"quorum_reached":   out.QuorumReached,
-		"agreeing_votes":   out.Agreeing,
+		"auction":           res,
+		"valid_reveals":     revealed,
+		"quorum_reached":    out.QuorumReached,
+		"agreeing_votes":    out.Agreeing,
 		"byzantine_flagged": out.Byzantine,
-		"audit_events":     l.Len(),
-		"audit_chain_ok":   l.Verify() == nil,
+		"audit_events":      l.Len(),
+		"audit_chain_ok":    l.Verify() == nil,
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")

@@ -1,10 +1,13 @@
 package auction
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/binary"
 	"fmt"
 	"math"
+	"sort"
 	"testing"
 	"time"
 
@@ -33,6 +36,30 @@ func setup(t *testing.T, n int) (*Coordinator, []ed25519.PrivateKey) {
 		}
 	}
 	return c, privs
+}
+
+func registerFleet(t *testing.T, c *Coordinator, n int) ([]ed25519.PrivateKey, []string) {
+	t.Helper()
+	privs := make([]ed25519.PrivateKey, n)
+	agents := make([]string, n)
+	for i := range privs {
+		_, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		privs[i] = priv
+		agents[i] = fmt.Sprintf("a%d", i)
+		card := a2a.CapabilityCard{
+			AgentID:      agents[i],
+			SPIFFEID:     fmt.Sprintf("spiffe://swarmnet/%s", agents[i]),
+			Capabilities: []string{"bid"},
+		}
+		card.Sign(priv)
+		if err := c.Register(card); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return privs, agents
 }
 
 func bidFor(t *testing.T, auc, agent string, price float64, priv ed25519.PrivateKey) *a2a.TaskBid {
@@ -307,6 +334,193 @@ func TestReputationRecovery(t *testing.T) {
 	}
 	if r := c.Reputation("a"); math.Abs(r-1.0) > 1e-9 {
 		t.Fatalf("rep after clean ops = %v, want 1.0", r)
+	}
+}
+
+// parseRevealEvent decodes a logged reveal payload:
+// auctionID|'|'agentID|price8|eta8|nonce16|sig64.
+func parseRevealEvent(t *testing.T, p []byte) (auc, agent string, price float64, sig []byte) {
+	t.Helper()
+	i := bytes.IndexByte(p, '|')
+	if i < 0 || len(p) < 64+32 {
+		t.Fatalf("malformed reveal payload %x", p)
+	}
+	auc = string(p[:i])
+	rest := p[i+1:]
+	sig = rest[len(rest)-64:]
+	core := rest[:len(rest)-64]
+	if len(core) < 32 {
+		t.Fatalf("short reveal payload %x", p)
+	}
+	agent = string(core[:len(core)-32])
+	price = math.Float64frombits(binary.LittleEndian.Uint64(core[len(core)-32:]))
+	return
+}
+
+func TestAuctionReconstruction(t *testing.T) {
+	l := audit.New()
+	c := NewCoordinator(l)
+	privs, agents := registerFleet(t, c, 3)
+	if err := c.Open("r", "bid"); err != nil {
+		t.Fatal(err)
+	}
+	for i, priv := range privs {
+		bid := bidFor(t, "r", agents[i], 10+float64(i), priv)
+		if err := c.Commit("r", agents[i], bid.Commitment()); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Reveal(bid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := c.Close("r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Verify(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reconstruct the outcome from log events alone — the audit trail must
+	// be a complete source of truth, not a summary.
+	type rv struct {
+		agent string
+		price float64
+	}
+	var revealed []rv
+	var loggedResult string
+	for _, ev := range l.Events() {
+		switch ev.Type {
+		case "reveal":
+			auc, agent, price, _ := parseRevealEvent(t, ev.Payload)
+			if auc == "r" {
+				revealed = append(revealed, rv{agent, price})
+			}
+		case "result":
+			loggedResult = string(ev.Payload)
+		}
+	}
+	sort.Slice(revealed, func(i, j int) bool {
+		if revealed[i].price == revealed[j].price {
+			return revealed[i].agent < revealed[j].agent
+		}
+		return revealed[i].price < revealed[j].price
+	})
+	if len(revealed) != res.TotalBids {
+		t.Fatalf("reconstructed %d bids, result claims %d", len(revealed), res.TotalBids)
+	}
+	if revealed[0].agent != res.WinnerID {
+		t.Fatalf("reconstructed winner %s, result says %s", revealed[0].agent, res.WinnerID)
+	}
+	clearing := revealed[0].price
+	if len(revealed) > 1 {
+		clearing = revealed[1].price
+	}
+	if clearing != res.ClearingPrice {
+		t.Fatalf("reconstructed clearing %v, result says %v", clearing, res.ClearingPrice)
+	}
+	if got := fmt.Sprintf("r|%s|%f|%d", res.WinnerID, res.ClearingPrice, res.TotalBids); got != loggedResult {
+		t.Fatalf("logged result %q != returned result %q", loggedResult, got)
+	}
+}
+
+func TestNoPrematureBidLeak(t *testing.T) {
+	l := audit.New()
+	c := NewCoordinator(l)
+	privs, agents := registerFleet(t, c, 2)
+	if err := c.Open("leak", "bid"); err != nil {
+		t.Fatal(err)
+	}
+	bids := make([]*a2a.TaskBid, 2)
+	for i, priv := range privs {
+		bids[i] = bidFor(t, "leak", agents[i], 97.5+float64(i)*13.25, priv)
+		if err := c.Commit("leak", agents[i], bids[i].Commitment()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Before any reveal, no log payload may contain a bid's price bits.
+	for _, ev := range l.Events() {
+		for _, bid := range bids {
+			var pb [8]byte
+			binary.LittleEndian.PutUint64(pb[:], math.Float64bits(bid.Price))
+			if bytes.Contains(ev.Payload, pb[:]) {
+				t.Fatalf("price of %s present in %q event before reveal", bid.AgentID, ev.Type)
+			}
+		}
+	}
+	// After reveal, the winner's bid IS in the log (non-repudiation).
+	if err := c.Reveal(bids[0]); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, ev := range l.Events() {
+		if ev.Type == "reveal" && bytes.Contains(ev.Payload, bids[0].Signature) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("revealed bid signature absent from log")
+	}
+}
+
+func TestNonRepudiation(t *testing.T) {
+	l := audit.New()
+	c := NewCoordinator(l)
+	privs, agents := registerFleet(t, c, 2)
+	cards := map[string]a2a.CapabilityCard{}
+	if err := c.Open("nr", "bid"); err != nil {
+		t.Fatal(err)
+	}
+	for i, priv := range privs {
+		bid := bidFor(t, "nr", agents[i], 5+float64(i), priv)
+		if err := c.Commit("nr", agents[i], bid.Commitment()); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Reveal(bid); err != nil {
+			t.Fatal(err)
+		}
+		cards[agents[i]] = c.cards[agents[i]]
+	}
+	// Every logged reveal must carry a signature that verifies against the
+	// claimed agent's registered key — repudiation is cryptographically
+	// impossible.
+	count := 0
+	for _, ev := range l.Events() {
+		if ev.Type != "reveal" {
+			continue
+		}
+		auc, agent, price, sig := parseRevealEvent(t, ev.Payload)
+		if auc != "nr" {
+			continue
+		}
+		count++
+		rebuilt := &a2a.TaskBid{AuctionID: auc, AgentID: agent, Price: price}
+		copy(rebuilt.Nonce[:], ev.Payload[len(auc)+1+len(agent)+16:len(auc)+1+len(agent)+32])
+		rebuilt.Signature = sig
+		card := cards[agent]
+		if !rebuilt.Verify(&card) {
+			t.Fatalf("logged reveal for %s fails signature check", agent)
+		}
+	}
+	if count != 2 {
+		t.Fatalf("expected 2 logged reveals, got %d", count)
+	}
+}
+
+func TestBidIdentityBinding(t *testing.T) {
+	l := audit.New()
+	c := NewCoordinator(l)
+	privs, agents := registerFleet(t, c, 2)
+	if err := c.Open("bind", "bid"); err != nil {
+		t.Fatal(err)
+	}
+	// Bid claims agent 0 but is signed by agent 1's key.
+	forged := bidFor(t, "bind", agents[0], 5, privs[1])
+	if err := c.Commit("bind", agents[0], forged.Commitment()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Reveal(forged); err != ErrBadBidSig {
+		t.Fatalf("forged-identity reveal: %v, want ErrBadBidSig", err)
 	}
 }
 

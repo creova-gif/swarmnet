@@ -62,3 +62,6 @@ func (l *Log) Verify() error {
 }
 
 func (l *Log) Len() int { return len(l.events) }
+
+// Events returns the logged events in order, for replay and reconstruction.
+func (l *Log) Events() []Event { return l.events }

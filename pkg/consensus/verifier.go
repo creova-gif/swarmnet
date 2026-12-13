@@ -49,13 +49,14 @@ func Verify(result *a2a.ConsensusResult, votes []Vote, cards map[string]a2a.Capa
 			continue
 		}
 		if prev, dup := seen[v.AgentID]; dup {
+			if prev == d {
+				continue // identical rebroadcast: counted once, not flagged
+			}
 			out.Byzantine = append(out.Byzantine, v.AgentID)
 			if prev == want {
 				out.Agreeing-- // nullify the equivocator's earlier vote entirely
 			}
-			if prev != d {
-				l.Append("equivocation", []byte(v.AgentID))
-			}
+			l.Append("equivocation", []byte(v.AgentID))
 			continue
 		}
 		seen[v.AgentID] = d

@@ -222,7 +222,7 @@ func (c *Coordinator) Reveal(bid *a2a.TaskBid) error {
 		return ErrDuplicateReveal
 	}
 	r[bid.AgentID] = bid
-	c.Log.Append("reveal", bid.Payload())
+	c.Log.Append("reveal", append(bid.Payload(), bid.Signature...))
 	return nil
 }
 

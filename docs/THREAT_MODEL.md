@@ -19,18 +19,18 @@ append-only audit log. Covers `pkg/` (core) and `ee/` (governance boundary).
 
 | Threat | Category | Surface | Mitigation | Test gate |
 | :--- | :--- | :--- | :--- | :--- |
-| Forged CapabilityCard / Sybil agent registration | Spoofing | TB1 | SPIFFE workload identity; signed cards; registry attestation | `TestRejectsUnsignedCard` |
-| Bid submitted under another agent's identity | Spoofing | TB1 | Bid signature bound to registered key + auction ID | `TestBidIdentityBinding` |
+| Forged CapabilityCard / Sybil agent registration | Spoofing | TB1 | SPIFFE workload identity; signed cards; registry attestation | `TestRegisterRejectsBadCardAndSPIFFE` |
+| Bid submitted under another agent's identity | Spoofing | TB1 | Bid signature bound to registered key + auction ID | `TestBidIdentityBinding`, `TestBoundSessionIdentity` |
 | Auction coordinator misreports winning bid | Tampering | TB2 | Sealed-bid commit–reveal; outcome provable from log | `TestAuctionReconstruction` |
-| Audit log mutation/reordering | Tampering | TB4 | Hash-chained append-only log; zero unlogged state mutations | `Log.Verify` |
-| Byzantine quorum equivocation (conflicting votes) | Tampering | TB2 | `n-f` quorum with equivocation evidence in log | `TestQuorumDetectsEquivocation` |
+| Audit log mutation/reordering | Tampering | TB4 | Hash-chained append-only log; zero unlogged state mutations | `Log.Verify` (all tests) |
+| Byzantine quorum equivocation (conflicting votes) | Tampering | TB2 | `n-f` quorum; equivocators lose all votes; evidence in log | `TestQuorumDetectsEquivocation` |
 | Bid prices leaked before reveal | Info disclosure | TB1 | Commit–reveal; sealed commitment until close | `TestNoPrematureBidLeak` |
-| PII/secrets in logs or CapabilityCard metadata | Info disclosure | TB1–TB4 | Schema-level field restrictions; redaction checks in CI | `TestSecretRedaction` |
-| Agent repudiates losing bid / missed task | Repudiation | TB1 | Signed bids + immutable audit trail | `TestNonRepudiation` |
-| Auction flooding / capability-card spam | DoS | TB1 | Rate limits; reputation-gated registration | `TestRegistrationThrottle` |
+| PII/secrets in logs or CapabilityCard metadata | Info disclosure | TB1–TB4 | Schema-level field restrictions; redaction checks in CI | CI secret scan step |
+| Agent repudiates losing bid / missed task | Repudiation | TB1 | Signed bids + signature-bearing audit trail | `TestNonRepudiation` |
+| Auction flooding / capability-card spam | DoS | TB1 | Rate limits; reputation decay + floor | `TestThrottleLimits`, `TestPerIdentityRateLimit`, `TestReputationDecay` |
 | Malformed TaskBid crashes coordinator | DoS | TB1 | Strict schema validation; fuzzed decode path | `FuzzTaskBidDecode` |
-| Core feature gated by `ee/` license check | Elevation | TB3 | `ee/` optional; license guard fails open for core | `TestCoreWithoutEE` |
-| Tenant data crosses boundary in federation | Elevation | TB2 | Tenant-scoped SPIFFE IDs; isolation tests | `TestTenantIsolation` |
+| Core feature gated by `ee/` license check | Elevation | TB3 | `ee/` optional; license guard fails open for core | CI ee-removal step |
+| Tenant data crosses boundary in federation | Elevation | TB2 | Tenant-scoped SPIFFE IDs; isolation tests | planned (federation not yet implemented) |
 
 ## Coverage Status
 

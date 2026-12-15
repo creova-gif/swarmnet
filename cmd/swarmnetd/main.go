@@ -39,6 +39,8 @@ func main() {
 	spiffeID := flag.String("spiffe", "spiffe://swarmnet/coordinator", "this coordinator's SPIFFE ID")
 	peers := flag.String("peers", "", "federated peers as spiffe@addr pairs, comma-separated (e.g. spiffe://swarmnet/coordinator-b@127.0.0.1:8444)")
 	peerInterval := flag.Duration("peer-interval", 30*time.Second, "federation push interval (bid relay + reputation snapshot)")
+	admins := flag.String("admins", "", "admin SPIFFE IDs allowed to open/close any auction, comma-separated")
+	trustDomain := flag.String("trust-domain", "", "restrict registration to this SPIFFE trust domain (empty = accept any)")
 	rateOps := flag.Int("rate-ops", 100, "per-agent op limit per window")
 	auditPath := flag.String("audit", "", "audit log file: replayed at boot, appended per event (durable audit trail)")
 	opsAddr := flag.String("ops", "", "ops HTTP address for /healthz and /status (e.g. :9091); empty = disabled")
@@ -118,6 +120,15 @@ func main() {
 		}
 	}
 
+	var adminIDs []string
+	if *admins != "" {
+		for _, a := range strings.Split(*admins, ",") {
+			if a = strings.TrimSpace(a); a != "" {
+				adminIDs = append(adminIDs, a)
+			}
+		}
+	}
+
 	coord := auction.NewCoordinator(
 		alog,
 		auction.WithRateLimit(*rateOps, time.Minute),
@@ -125,6 +136,8 @@ func main() {
 		auction.WithReputationRecovery(0.01),
 		auction.WithMaxBidsPerAuction(256),
 		auction.WithFederatedPeers(peerSPIFFEs...),
+		auction.WithAdmins(adminIDs...),
+		auction.WithTrustDomain(*trustDomain),
 	)
 	if alog.Len() > 0 {
 		if err := coord.Restore(alog); err != nil {

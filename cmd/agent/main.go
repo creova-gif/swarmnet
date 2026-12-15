@@ -28,7 +28,7 @@ func main() {
 	agent := flag.String("agent", "", "agent ID (required)")
 	capability := flag.String("capability", "bid", "advertised capability")
 	keyFile := flag.String("key", "", "agent signing key PEM; generated+persisted on first use (required for bid after register)")
-	op := flag.String("op", "register", "register|open|bid|settle")
+	op := flag.String("op", "register", "register|open|bid|settle|status")
 	auction := flag.String("auction", "task-1", "auction ID")
 	price := flag.Float64("price", 10, "bid price")
 	flag.Parse()
@@ -100,6 +100,12 @@ func main() {
 			log.Fatal(err)
 		}
 		out["result"] = res
+	case "status":
+		st, err := cl.Status()
+		if err != nil {
+			log.Fatal(err)
+		}
+		out["status"] = st
 	default:
 		log.Fatalf("unknown op %q", *op)
 	}

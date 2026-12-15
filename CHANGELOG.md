@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.0] - 2026-12-14
 
 - `pkg/auction` — `Status()` snapshot + `Restore`: crash recovery rebuilds
   registry, auctions, results, and reputation from the replayed audit log

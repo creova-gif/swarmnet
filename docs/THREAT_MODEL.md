@@ -31,6 +31,8 @@ append-only audit log. Covers `pkg/` (core) and `ee/` (governance boundary).
 | Malformed TaskBid crashes coordinator | DoS | TB1 | Strict schema validation; fuzzed decode path | `FuzzTaskBidDecode` |
 | Core feature gated by `ee/` license check | Elevation | TB3 | `ee/` optional; license guard fails open for core | CI ee-removal step |
 | Tenant data crosses boundary in federation | Elevation | TB2 | `WithTrustDomain` pins registration to one SPIFFE trust domain; signed reputation snapshots share worst-case scores cross-coordinator | `TestTenantIsolation`, `TestReputationSnapshotSharing` |
+| Peer pushes reputation snapshot under another coordinator's identity | Spoofing | TB2 | `SnapshotHandler` binds `CoordinatorID` to the mTLS-authenticated peer + signature verifies | `TestSnapshotHandler` |
+| Ops/console endpoints leak coordinator state | Info disclosure | ops | Read-only, unauthenticated by design — operator MUST bind to localhost or front with an auth proxy; no write ops exposed | `TestConsoleEndpoints` |
 
 ## Coverage Status
 
@@ -76,7 +78,16 @@ Implemented and verified:
   SPIFFE trust domain; covered by `TestTenantIsolation`
 - Cross-coordinator reputation sharing — signed `federation.Snapshot`
   exports merge with min semantics (worst observed wins; no trust
-  laundering); covered by `TestReputationSnapshotSharing`
+  laundering); covered by `TestReputationSnapshotSharing`. Wire pushes are
+  bound to the mTLS peer identity (`SnapshotHandler`); a lying peer can
+  deflate but never inflate scores — accepted per the semi-trusted-peer
+  model (ADR 0004)
+- Crash recovery — `Coordinator.Restore` rebuilds registry, auction,
+  result, and reputation state purely from the verified audit chain;
+  covered by `TestStatusRestore`
+- Ops/console surface — `-ops` (`/healthz`, `/status`) and `-console`
+  (dashboard + `/api/*`) expose read-only coordinator state with no
+  authentication; intended for localhost/operator-network binding only
 - Deterministic outcomes — AgentID tie-break, covered by
   `TestDeterministicTieBreak` and `evals/fixtures/v1`
 

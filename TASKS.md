@@ -18,16 +18,29 @@
 
 ## Next — M2 → M3 (Verified Advantage)
 
-- [ ] Live baseline data: run benchmark against a real LLM-wrapper implementation (current baseline is a statistical model) and/or pilot-tier data
+- [x] Live baseline adapter: `pkg/llm` OpenAI-compatible client + `benchmarks -baseline live` (tier `laboratory`); needs `OPENAI_API_KEY` to execute — statistical model remains the default
 - [x] Transport-identity binding: `BoundSession` enforces peer-SPIFFE == claimed identity — `pkg/auction/session.go`, `TestBoundSessionIdentity`
 - [x] mTLS SVID attestation: `pkg/transport` extracts peer SPIFFE ID from verified client cert URI SAN over TLS 1.3 — `TestMTLSSessionBinding`, `TestNoSVIDRejected`
 - [x] Network transport: `transport.Server` serves register/open/commit/reveal/close as NDJSON over mTLS TCP — `TestAuctionOverMTLS` (cross-identity reveal rejected on the wire)
 - [x] `cmd/swarmnetd`: coordinator daemon with dev-CA bootstrap — `transport.DevCA`/`Issue`, smoke-tested (mTLS LISTEN + ca.pem emitted)
 - [x] `transport.Client` + `cmd/agent`: agent binary self-issues dev SVID, persists signing key, runs register/open/bid/settle over mTLS — verified end-to-end between separate OS processes
-- [ ] SPIRE/go-spiffe workload API integration for production SVID issuance + rotation (docs/THREAT_MODEL.md TB1/TB2)
 - [x] Per-identity rate limiting: sliding-window op cap per agent — `WithRateLimit`, `TestPerIdentityRateLimit`
 - [x] Reputation decay: violation penalties decay trust, scale the rate limit, floor rejects chronic offenders — `WithReputation`, `TestReputationDecay`
 - [x] Reputation recovery: clean ops restore trust, capped at 1 — `WithReputationRecovery`, `TestReputationRecovery`
 - [x] Tenant isolation: `WithTrustDomain` pins registration to a SPIFFE trust domain — `TestTenantIsolation`
 - [x] Cross-coordinator reputation sharing: signed `federation.Snapshot` + merge-min — `TestReputationSnapshotSharing`
 - [x] Federated cross-org bidding via authorized peer relay (ADR 0004; reputation syncs separately)
+
+## Ops & operator surface — done 2026-12-14
+
+- [x] `Coordinator.Status()` + wire `status` op + `Client.Status()` — live snapshot of agents, auctions, results, reputations
+- [x] Crash recovery: `Coordinator.Restore` rebuilds registry/auction/result/reputation state from the replayed audit log — `swarmnetd -audit` wires it at boot, `TestStatusRestore`
+- [x] `swarmnet audit replay <file>` — verifies the hash chain and prints the event timeline
+- [x] Ops endpoints: `swarmnetd -ops :9091` serves `/healthz` + `/status` (JSON)
+- [x] Live console: `swarmnetd -console :9090` serves an embedded single-page dashboard + `/api/status` + `/api/audit` — `pkg/console`
+- [x] Auto-federation: `swarmnetd -peers spiffe@addr,... -peer-interval 30s` periodically relays open-auction bids and pushes signed reputation snapshots (`rep` wire op, `federation.SnapshotHandler` binds snapshot identity to the mTLS peer); verified live between two daemons on a shared dev CA
+
+## Queued — needs decisions
+
+- [ ] Live LLM baseline execution (adapter ready; needs `OPENAI_API_KEY` + optional `SWARMNET_LLM_BASE`/`SWARMNET_LLM_MODEL`)
+- [ ] SPIRE/go-spiffe workload API integration for production SVID issuance + rotation (docs/THREAT_MODEL.md TB1/TB2) — first non-stdlib dep, needs approval

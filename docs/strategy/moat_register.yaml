@@ -117,7 +117,7 @@ moats:
       - "Authorized peer-coordinator bid relay with cryptographic re-verification (ADR 0004)"
       - "Signed reputation snapshots with merge-min sharing across trust domains"
       - "Tenant isolation via SPIFFE trust domains"
-    implementation_status: "Federated bid relay and reputation snapshot sharing implemented and tested over mTLS (TestFederatedRelayOverMTLS, TestReputationSnapshotSharing); multi-org deployment unproven"
+    implementation_status: "Federated bid relay + signed reputation snapshots implemented and tested over mTLS (TestFederatedRelayOverMTLS, TestReputationSnapshotSharing); daemon auto-federation (-peers/-peer-interval) verified live between two coordinators on a shared dev CA; multi-org deployment unproven"
     research_dependencies: []
     code_locations:
       - "pkg/federation/"

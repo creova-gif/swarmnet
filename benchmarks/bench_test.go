@@ -5,7 +5,7 @@ import "testing"
 // Determinism: same seed must produce identical cost figures.
 // DispatchNsPerAuction is wall-clock and intentionally not compared.
 func TestDeterministic(t *testing.T) {
-	a, b := run(42, 20, 25), run(42, 20, 25)
+	a, b := run(42, 20, 25, modelPicker(42), "model"), run(42, 20, 25, modelPicker(42), "model")
 	if a.AuctionAvgCostPerTask != b.AuctionAvgCostPerTask ||
 		a.StaticAvgCostPerTask != b.StaticAvgCostPerTask ||
 		a.CostSavingsPct != b.CostSavingsPct ||
@@ -15,7 +15,7 @@ func TestDeterministic(t *testing.T) {
 }
 
 func TestAuctionBeatsStatic(t *testing.T) {
-	r := run(42, 20, 25)
+	r := run(42, 20, 25, modelPicker(42), "model")
 	if r.CostSavingsPct <= 0 {
 		t.Fatalf("auction routing shows no savings vs static: %.2f%%", r.CostSavingsPct)
 	}
@@ -25,7 +25,7 @@ func TestAuctionBeatsStatic(t *testing.T) {
 }
 
 func TestTierTag(t *testing.T) {
-	if r := run(42, 5, 10); r.Tier != "synthetic" {
+	if r := run(42, 5, 10, modelPicker(42), "model"); r.Tier != "synthetic" {
 		t.Fatalf("tier = %q, want synthetic", r.Tier)
 	}
 }

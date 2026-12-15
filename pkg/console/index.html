@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>swarmnet console</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+         background: #0b0d10; color: #d6dbe1; }
+  header { padding: 14px 20px; border-bottom: 1px solid #23282f;
+           display: flex; align-items: baseline; gap: 14px; }
+  header h1 { font-size: 15px; margin: 0; letter-spacing: .04em; }
+  header .sub { color: #6b7480; font-size: 12px; }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px 20px; }
+  section { border: 1px solid #23282f; border-radius: 8px; overflow: hidden; }
+  section h2 { margin: 0; padding: 10px 14px; font-size: 12px; font-weight: 600;
+               text-transform: uppercase; letter-spacing: .08em; color: #8b93a1;
+               background: #12151a; border-bottom: 1px solid #23282f; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 7px 14px; border-bottom: 1px solid #1a1e24; }
+  th { color: #6b7480; font-weight: 500; }
+  tr:last-child td { border-bottom: 0; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .win { color: #7ee2a8; }
+  .rep-low { color: #f0889a; }
+  .audit { grid-column: 1 / -1; max-height: 340px; overflow-y: auto; }
+  .audit table td { padding: 4px 14px; color: #9aa3ae; }
+  .audit td:first-child { color: #5b636e; width: 60px; }
+  .tag { display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 11px;
+         background: #1d2330; color: #8fb7e8; }
+  .tag.result, .tag.winner { background: #14301f; color: #7ee2a8; }
+  .tag.penalty, .tag.equivocation { background: #331a1e; color: #f0889a; }
+  .empty { padding: 14px; color: #5b636e; }
+  footer { padding: 8px 20px; color: #4a525c; font-size: 11px; }
+  #err { color: #f0889a; padding: 0 20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>swarmnet</h1>
+  <span class="sub">coordinator console</span>
+  <span class="sub" id="clock"></span>
+</header>
+<div id="err"></div>
+<main>
+  <section>
+    <h2>Agents</h2>
+    <table><thead><tr>
+      <th>agent</th><th>capabilities</th><th class="num">reputation</th>
+    </tr></thead><tbody id="agents"></tbody></table>
+    <div class="empty" id="agents-empty" hidden>no registered agents</div>
+  </section>
+  <section>
+    <h2>Auctions</h2>
+    <table><thead><tr>
+      <th>id</th><th class="num">commits</th><th class="num">reveals</th><th>winner</th><th class="num">clearing</th>
+    </tr></thead><tbody id="auctions"></tbody></table>
+    <div class="empty" id="auctions-empty" hidden>no auctions</div>
+  </section>
+  <section class="audit">
+    <h2>Audit trail</h2>
+    <table><tbody id="audit"></tbody></table>
+    <div class="empty" id="audit-empty" hidden>no events</div>
+  </section>
+</main>
+<footer>auto-refresh 2s · read-only · hash chain head shown per event</footer>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function pull() {
+  try {
+    const [st, evs] = await Promise.all([
+      fetch('/api/status').then(r => r.json()),
+      fetch('/api/audit?n=300').then(r => r.json()),
+    ]);
+    render(st || {}, evs || []);
+    $('err').textContent = '';
+  } catch (e) {
+    $('err').textContent = 'coordinator unreachable: ' + e.message;
+  }
+}
+
+function render(st, evs) {
+  const agents = st.agents || [];
+  $('agents').innerHTML = agents.map(a =>
+    `<tr><td>${esc(a.agent_id)}</td><td>${(a.capabilities||[]).map(c=>`<span class="tag">${esc(c)}</span>`).join(' ')}</td>` +
+    `<td class="num ${a.reputation < 0.5 ? 'rep-low' : ''}">${a.reputation.toFixed(2)}</td></tr>`).join('');
+  $('agents-empty').hidden = agents.length > 0;
+
+  const auctions = (st.auctions || []).slice().reverse();
+  $('auctions').innerHTML = auctions.map(a => {
+    const r = a.result;
+    return `<tr><td>${esc(a.id)}${a.closed ? '' : ' <span class="tag">live</span>'}</td>` +
+      `<td class="num">${a.commits}</td><td class="num">${a.reveals}</td>` +
+      `<td class="win">${r ? esc(r.WinnerID) : '—'}</td>` +
+      `<td class="num">${r ? r.ClearingPrice.toFixed(2) : '—'}</td></tr>`;
+  }).join('');
+  $('auctions-empty').hidden = auctions.length > 0;
+
+  $('audit').innerHTML = evs.slice().reverse().map(e =>
+    `<tr><td>#${e.seq}</td><td><span class="tag ${esc(e.type)}">${esc(e.type)}</span></td>` +
+    `<td>${esc(typeof e.payload === 'string' ? e.payload : JSON.stringify(e.payload))}</td>` +
+    `<td>${esc(e.hash)}</td></tr>`).join('');
+  $('audit-empty').hidden = evs.length > 0;
+  $('clock').textContent = new Date().toLocaleTimeString();
+}
+
+pull();
+setInterval(pull, 2000);
+</script>
+</body>
+</html>

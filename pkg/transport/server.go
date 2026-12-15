@@ -19,6 +19,11 @@ import (
 type Server struct {
 	Coord *auction.Coordinator
 	cfg   *tls.Config
+	// SnapshotHandler, when set, verifies and ingests a federated reputation
+	// snapshot pushed with the "rep" op. The peer's SPIFFE ID is passed
+	// mTLS-authenticated — implementations must bind it to the snapshot's
+	// claimed coordinator identity.
+	SnapshotHandler func(peer string, raw []byte) error
 }
 
 // NewServer returns a Server requiring client SVIDs rooted in ca.
@@ -58,6 +63,7 @@ type request struct {
 	Capability string              `json:"capability,omitempty"`
 	Commit     string              `json:"commit,omitempty"` // base64
 	Bid        *a2a.TaskBid        `json:"bid,omitempty"`
+	Snap       json.RawMessage     `json:"snap,omitempty"`
 }
 
 type reply struct {
@@ -65,6 +71,7 @@ type reply struct {
 	Error  string               `json:"error,omitempty"`
 	Result *a2a.ConsensusResult `json:"result,omitempty"`
 	Peer   string               `json:"peer,omitempty"`
+	Status *auction.Status      `json:"status,omitempty"`
 }
 
 func (s *Server) handle(raw net.Conn) {
@@ -143,6 +150,19 @@ func (s *Server) handle(raw net.Conn) {
 				continue
 			}
 			enc.Encode(reply{OK: true})
+		case "rep":
+			if s.SnapshotHandler == nil {
+				fail(errors.New("snapshots not accepted"))
+				continue
+			}
+			if err := s.SnapshotHandler(peer, req.Snap); err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true})
+		case "status":
+			st := s.Coord.Status()
+			enc.Encode(reply{OK: true, Status: &st})
 		case "close":
 			res, err := sess.Close(req.Auction)
 			if err != nil {

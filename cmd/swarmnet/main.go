@@ -1,6 +1,9 @@
 // Command swarmnet runs a self-contained demo of the A2A auction pipeline:
 // agent registration -> sealed-bid Vickrey auction -> Byzantine quorum vote ->
 // audit-chain verification. Deterministic given -seed.
+//
+// Subcommand: swarmnet audit replay <file> — verify a persisted audit log
+// and print a human-readable event timeline.
 package main
 
 import (
@@ -19,6 +22,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "audit" {
+		auditReplay(os.Args[2:])
+		return
+	}
 	agents := flag.Int("agents", 20, "registered agents")
 	faulty := flag.Int("faulty", 6, "faulty agents (commit/reveal mismatches + equivocating votes)")
 	seed := flag.Int64("seed", 42, "PRNG seed for agent costs")
@@ -120,4 +127,41 @@ func main() {
 	if !out.QuorumReached {
 		os.Exit(1)
 	}
+}
+
+// auditReplay implements `swarmnet audit replay <file>`: loads a persisted
+// JSONL audit log, verifies the hash chain, and prints the event timeline.
+func auditReplay(args []string) {
+	fs := flag.NewFlagSet("audit replay", flag.ExitOnError)
+	quiet := fs.Bool("q", false, "only print the chain verification result")
+	if len(args) > 0 && args[0] == "replay" {
+		args = args[1:]
+	}
+	fs.Parse(args)
+	if fs.NArg() != 1 || fs.Arg(0) == "" {
+		fmt.Fprintln(os.Stderr, "usage: swarmnet audit replay [-q] <audit.jsonl>")
+		os.Exit(2)
+	}
+	f, err := os.Open(fs.Arg(0))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "open:", err)
+		os.Exit(1)
+	}
+	defer f.Close()
+	l, err := audit.Load(f)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "audit chain INVALID:", err)
+		os.Exit(1)
+	}
+	if !*quiet {
+		for _, ev := range l.Events() {
+			var pretty json.RawMessage = ev.Payload
+			fmt.Printf("#%-4d %-16s %s\n", ev.Seq, ev.Type, pretty)
+		}
+	}
+	head := "genesis"
+	if l.Len() > 0 {
+		head = fmt.Sprintf("%x", l.Events()[l.Len()-1].Hash[:8])
+	}
+	fmt.Printf("chain verified: %d events, head %s\n", l.Len(), head)
 }

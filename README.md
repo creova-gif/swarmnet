@@ -16,9 +16,10 @@ go run ./cmd/swarmnet -agents 20 -faulty 6 -seed 42
 go run ./benchmarks
 
 # Coordinator daemon over mTLS (dev CA + key written to ca.pem/ca-key.pem)
-# -audit persists the audit log: replayed at boot, fsynced per event
+# -audit persists the audit log (replayed + restored at boot, fsynced per event)
+# -ops serves /healthz + /status; -console serves the live dashboard
 go run ./cmd/swarmnetd -addr 127.0.0.1:8443 -ca-key-out ca-key.pem \
-  -audit audit.jsonl
+  -audit audit.jsonl -ops 127.0.0.1:9091 -console 127.0.0.1:9090
 
 # An agent process over the wire (separate terminal)
 go run ./cmd/agent -ca-cert ca.pem -ca-key ca-key.pem \
@@ -26,7 +27,43 @@ go run ./cmd/agent -ca-cert ca.pem -ca-key ca-key.pem \
 go run ./cmd/agent -ca-cert ca.pem -ca-key ca-key.pem \
   -spiffe spiffe://swarmnet/agent-0 -agent agent-0 -key a0.key \
   -op bid -auction task-1 -price 10
+
+# Replay + verify a persisted audit log
+go run ./cmd/swarmnet audit replay audit.jsonl
 ```
+
+The console at `http://127.0.0.1:9090` shows agents, auctions, reputations,
+and the audit tail live (auto-refresh, read-only — bind it to localhost).
+
+### Auto-federation
+
+Two daemons on a shared dev CA relay bids and sync reputation automatically:
+
+```sh
+# terminal 1: mint a shared CA
+go run ./cmd/swarmnetd -addr :8443 -ca-key-out ca-key.pem \
+  -spiffe spiffe://swarmnet/coordinator-a \
+  -peers spiffe://swarmnet/coordinator-b@127.0.0.1:8444
+
+# terminal 2: load the same CA, federate back
+go run ./cmd/swarmnetd -addr :8444 -ca ca.pem -ca-key ca-key.pem \
+  -spiffe spiffe://swarmnet/coordinator-b \
+  -peers spiffe://swarmnet/coordinator-a@127.0.0.1:8443
+```
+
+Every `-peer-interval` (default 30s) each daemon relays its open-auction
+bids and pushes a signed reputation snapshot; snapshot identity is bound to
+the peer's mTLS SPIFFE ID and merge-min'd.
+
+### Live LLM baseline
+
+```sh
+OPENAI_API_KEY=... go run ./benchmarks -baseline live
+# optional: SWARMNET_LLM_BASE / SWARMNET_LLM_MODEL for compatible endpoints
+```
+
+Writes `latest-laboratory.json` — the live-API result is tagged
+`laboratory`, never `production`.
 
 Agents connect over mutual TLS presenting a SPIFFE SVID; every protocol
 operation is bound to the transport-authenticated identity. See
@@ -54,13 +91,14 @@ coord := auction.NewCoordinator(log,
 
 ## Layout
 
-## Layout
-
 - `pkg/a2a` — signed CapabilityCard / TaskBid / ConsensusResult schemas
-- `pkg/auction` — commit–reveal Vickrey coordinator, sessions, throttling, reputation
+- `pkg/auction` — commit–reveal Vickrey coordinator, sessions, throttling, reputation, status/restore
 - `pkg/consensus` — Byzantine quorum verifier with equivocation evidence
-- `pkg/audit` — hash-chained append-only log
-- `pkg/transport` — mTLS SVID attestation + NDJSON wire server
+- `pkg/audit` — hash-chained append-only log with JSONL persistence
+- `pkg/transport` — mTLS SVID attestation + NDJSON wire server/client
+- `pkg/federation` — cross-coordinator bid relay + reputation snapshots
+- `pkg/console` — embedded live dashboard (`/api/status`, `/api/audit`)
+- `pkg/llm` — OpenAI-compatible client for the live benchmark baseline
 - `benchmarks/` — seeded harness, tier-tagged results
 - `evals/fixtures/` — versioned edge-case fixtures with provenance
 

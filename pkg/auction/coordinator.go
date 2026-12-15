@@ -1,6 +1,7 @@
 package auction
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -39,8 +40,9 @@ type Coordinator struct {
 	closed  map[string]bool
 	commits map[string]map[string][32]byte
 	reveals map[string]map[string]*a2a.TaskBid
-	maxBids int // per-auction bidder cap, 0 = unlimited
-	maxOpen int // concurrent open auction cap, 0 = unlimited
+	results map[string]*a2a.ConsensusResult // settled outcomes, keyed by auctionID
+	maxBids int                             // per-auction bidder cap, 0 = unlimited
+	maxOpen int                             // concurrent open auction cap, 0 = unlimited
 
 	rateOps    int // per-agent op limit within rateWindow, 0 = unlimited
 	rateWindow time.Duration
@@ -119,6 +121,7 @@ func NewCoordinator(l *audit.Log, opts ...Option) *Coordinator {
 		closed:     map[string]bool{},
 		commits:    map[string]map[string][32]byte{},
 		reveals:    map[string]map[string]*a2a.TaskBid{},
+		results:    map[string]*a2a.ConsensusResult{},
 		opLog:      map[string][]time.Time{},
 		now:        time.Now,
 		rep:        map[string]float64{},
@@ -146,7 +149,8 @@ func (c *Coordinator) Register(card a2a.CapabilityCard) error {
 	}
 	c.cards[card.AgentID] = card
 	c.spiffes[card.SPIFFEID] = card.AgentID
-	c.Log.Append("register", card.Canonical())
+	payload, _ := json.Marshal(card)
+	c.Log.Append("register", payload)
 	return nil
 }
 
@@ -305,6 +309,7 @@ func (c *Coordinator) Close(auctionID string) (*a2a.ConsensusResult, error) {
 		TotalBids:     len(bids),
 	}
 	c.closed[auctionID] = true
+	c.results[auctionID] = res
 	c.Log.Append("result", []byte(fmt.Sprintf(
 		"%s|%s|%f|%d", res.AuctionID, res.WinnerID, res.ClearingPrice, res.TotalBids)))
 	return res, nil

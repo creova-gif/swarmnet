@@ -1,5 +1,27 @@
 # Changelog
 
+## [Unreleased]
+
+- `pkg/auction` — `Status()` snapshot + `Restore`: crash recovery rebuilds
+  registry, auctions, results, and reputation from the replayed audit log
+  (register events now persist the full signed card so pubkeys survive);
+  `swarmnetd -audit` wires it at boot
+- `pkg/transport` — `status` wire op + `Client.Status()`; `rep` op for
+  pushing signed reputation snapshots via a server `SnapshotHandler` hook
+- `cmd/swarmnet` — `audit replay` subcommand: verifies the hash chain and
+  prints the event timeline
+- `swarmnetd` — `-ops` listener (`/healthz`, `/status`), `-console` live
+  dashboard (`pkg/console`: embedded page + `/api/status`, `/api/audit`),
+  `-spiffe`, `-ca`/`-ca-key` shared-CA loading, and `-peers`/
+  `-peer-interval` auto-federation (periodic bid relay + signed reputation
+  snapshot push; verified live between two daemons)
+- `pkg/federation` — `SnapshotHandler` (snapshot CoordinatorID bound to the
+  mTLS peer, signature-verified, merge-min) + `PushSnapshot`
+- `pkg/llm` — OpenAI-compatible chat client over stdlib net/http +
+  `PickAgent` pricing oracle; `benchmarks -baseline live` runs the
+  LLM-wrapper baseline against a real API (tier `laboratory`; model
+  baseline stays the default)
+
 ## [0.2.0] - 2026-12-13
 
 - `pkg/audit` — durable persistence: JSONL sink + verified replay

@@ -1,6 +1,7 @@
 package auction
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -79,7 +80,8 @@ func (c *Coordinator) relay(peer string, e RelayEntry) error {
 	if _, known := c.cards[e.Card.AgentID]; !known {
 		c.cards[e.Card.AgentID] = e.Card
 		c.spiffes[e.Card.SPIFFEID] = e.Card.AgentID
-		c.Log.Append("register", e.Card.Canonical())
+		payload, _ := json.Marshal(e.Card)
+		c.Log.Append("register", payload)
 	}
 	m := c.commits[e.Bid.AuctionID]
 	if m == nil {

@@ -7,18 +7,26 @@
 package main
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/creova-gif/swarmnet/pkg/auction"
 	"github.com/creova-gif/swarmnet/pkg/audit"
+	"github.com/creova-gif/swarmnet/pkg/console"
+	"github.com/creova-gif/swarmnet/pkg/federation"
 	"github.com/creova-gif/swarmnet/pkg/transport"
 )
 
@@ -26,15 +34,39 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:8443", "listen address")
 	caOut := flag.String("ca-out", "ca.pem", "where to write the dev CA PEM")
 	keyOut := flag.String("ca-key-out", "", "dev only: also write the CA private key PEM so agents can self-issue SVIDs")
+	caIn := flag.String("ca", "", "dev only: load an existing CA cert PEM instead of minting (pair with -ca-key for shared-CA federation)")
+	caKeyIn := flag.String("ca-key", "", "dev only: CA private key PEM matching -ca")
+	spiffeID := flag.String("spiffe", "spiffe://swarmnet/coordinator", "this coordinator's SPIFFE ID")
+	peers := flag.String("peers", "", "federated peers as spiffe@addr pairs, comma-separated (e.g. spiffe://swarmnet/coordinator-b@127.0.0.1:8444)")
+	peerInterval := flag.Duration("peer-interval", 30*time.Second, "federation push interval (bid relay + reputation snapshot)")
 	rateOps := flag.Int("rate-ops", 100, "per-agent op limit per window")
 	auditPath := flag.String("audit", "", "audit log file: replayed at boot, appended per event (durable audit trail)")
+	opsAddr := flag.String("ops", "", "ops HTTP address for /healthz and /status (e.g. :9091); empty = disabled")
+	consoleAddr := flag.String("console", "", "console HTTP address for the live dashboard (e.g. :9090); empty = disabled")
 	flag.Parse()
 
-	ca, err := transport.NewDevCA()
-	if err != nil {
-		log.Fatal(err)
+	var ca *transport.DevCA
+	if *caIn != "" {
+		certPEM, err := os.ReadFile(*caIn)
+		if err != nil {
+			log.Fatal(err)
+		}
+		keyPEM, err := os.ReadFile(*caKeyIn)
+		if err != nil {
+			log.Fatal(err)
+		}
+		ca, err = transport.LoadDevCA(certPEM, keyPEM)
+		if err != nil {
+			log.Fatal(err)
+		}
+	} else {
+		var err error
+		ca, err = transport.NewDevCA()
+		if err != nil {
+			log.Fatal(err)
+		}
 	}
-	cert, err := ca.Issue("spiffe://swarmnet/coordinator", "localhost", "swarmnet.test")
+	cert, err := ca.Issue(*spiffeID, "localhost", "swarmnet.test")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -71,14 +103,72 @@ func main() {
 		alog.Sink(syncWriter{f})
 	}
 
+	var peerSPIFFEs []string
+	if *peers != "" {
+		for _, p := range strings.Split(*peers, ",") {
+			p = strings.TrimSpace(p)
+			if p == "" {
+				continue
+			}
+			id, _, ok := strings.Cut(p, "@")
+			if !ok {
+				log.Fatalf("peers: %q is not spiffe@addr", p)
+			}
+			peerSPIFFEs = append(peerSPIFFEs, id)
+		}
+	}
+
 	coord := auction.NewCoordinator(
 		alog,
 		auction.WithRateLimit(*rateOps, time.Minute),
 		auction.WithReputation(0.2, 0.2),
 		auction.WithReputationRecovery(0.01),
 		auction.WithMaxBidsPerAuction(256),
+		auction.WithFederatedPeers(peerSPIFFEs...),
 	)
+	if alog.Len() > 0 {
+		if err := coord.Restore(alog); err != nil {
+			log.Fatalf("audit restore: %v", err)
+		}
+		fmt.Printf("restored coordinator state (%d agents)\n", len(coord.Status().Agents))
+	}
 	srv := transport.NewServer(coord, ca.Pool, cert)
+	srv.SnapshotHandler = federation.SnapshotHandler(coord)
+
+	if len(peerSPIFFEs) > 0 {
+		_, coordKey, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			log.Fatal(err)
+		}
+		go federate(coord, cert, ca.Pool, *spiffeID, coordKey, *peers, *peerInterval)
+		fmt.Printf("federating with %d peer(s) every %s\n", len(peerSPIFFEs), *peerInterval)
+	}
+
+	if *opsAddr != "" {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprintln(w, "ok")
+		})
+		mux.HandleFunc("/status", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(coord.Status())
+		})
+		go func() {
+			if err := http.ListenAndServe(*opsAddr, mux); err != nil {
+				log.Printf("ops listener: %v", err)
+			}
+		}()
+		fmt.Printf("ops endpoints on %s (/healthz, /status)\n", *opsAddr)
+	}
+
+	if *consoleAddr != "" {
+		go func() {
+			if err := http.ListenAndServe(*consoleAddr, console.Handler(coord, alog)); err != nil {
+				log.Printf("console listener: %v", err)
+			}
+		}()
+		fmt.Printf("console on http://%s\n", *consoleAddr)
+	}
 
 	ln, err := tls.Listen("tcp", *addr, srv.Config())
 	if err != nil {
@@ -101,6 +191,47 @@ func main() {
 	}
 	if err := alog.Err(); err != nil {
 		log.Printf("audit sink: %v", err)
+	}
+}
+
+// federate periodically pushes this coordinator's open-auction bids and
+// reputation snapshot to each configured peer. Best-effort: a peer being
+// down is logged and retried next interval.
+func federate(coord *auction.Coordinator, cert tls.Certificate, pool *x509.CertPool,
+	selfSPIFFE string, coordKey ed25519.PrivateKey, peersCSV string, interval time.Duration) {
+	tick := func() {
+		for _, p := range strings.Split(peersCSV, ",") {
+			p = strings.TrimSpace(p)
+			if p == "" {
+				continue
+			}
+			_, addr, _ := strings.Cut(p, "@")
+			cli, err := transport.Dial(addr, &tls.Config{
+				Certificates: []tls.Certificate{cert},
+				RootCAs:      pool,
+				ServerName:   "swarmnet.test",
+			})
+			if err != nil {
+				log.Printf("federation %s: dial: %v", addr, err)
+				continue
+			}
+			for _, a := range coord.Status().Auctions {
+				if a.Closed {
+					continue
+				}
+				if n, err := federation.RelayAuction(cli, coord, a.ID); err != nil {
+					log.Printf("federation %s: relay %s (%d sent): %v", addr, a.ID, n, err)
+				}
+			}
+			if err := federation.PushSnapshot(cli, coord, selfSPIFFE, coordKey); err != nil {
+				log.Printf("federation %s: snapshot: %v", addr, err)
+			}
+			cli.CloseConn()
+		}
+	}
+	tick()
+	for range time.Tick(interval) {
+		tick()
 	}
 }
 

@@ -76,6 +76,22 @@ func (c *Client) Relay(e auction.RelayEntry) error {
 	return err
 }
 
+// PushReputation sends a signed reputation snapshot (opaque to transport;
+// encoded by pkg/federation) to a peer coordinator.
+func (c *Client) PushReputation(raw []byte) error {
+	_, err := c.call(request{Op: "rep", Snap: raw})
+	return err
+}
+
+// Status fetches a coordinator state snapshot (agents, auctions, results).
+func (c *Client) Status() (*auction.Status, error) {
+	r, err := c.call(request{Op: "status"})
+	if err != nil {
+		return nil, err
+	}
+	return r.Status, nil
+}
+
 // Settle closes the auction and returns the consensus result.
 func (c *Client) Settle(auctionID string) (*a2a.ConsensusResult, error) {
 	r, err := c.call(request{Op: "close", Auction: auctionID})

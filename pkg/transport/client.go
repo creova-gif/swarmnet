@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 
 	"github.com/creova-gif/swarmnet/pkg/a2a"
@@ -23,6 +24,26 @@ func Dial(addr string, cfg *tls.Config) (*Client, error) {
 	conn, err := tls.Dial("tcp", addr, cfg)
 	if err != nil {
 		return nil, err
+	}
+	return &Client{conn: conn, enc: json.NewEncoder(conn), dec: json.NewDecoder(conn)}, nil
+}
+
+// DialExpect connects like Dial and additionally requires the server's
+// SVID URI SAN to carry expectedSPIFFE — a CA-valid endpoint at an
+// advertised address cannot stand in for a different peer coordinator.
+func DialExpect(addr, expectedSPIFFE string, cfg *tls.Config) (*Client, error) {
+	conn, err := tls.Dial("tcp", addr, cfg)
+	if err != nil {
+		return nil, err
+	}
+	got, err := PeerSPIFFE(conn.ConnectionState())
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	if got != expectedSPIFFE {
+		conn.Close()
+		return nil, fmt.Errorf("transport: peer SVID %q, want %q", got, expectedSPIFFE)
 	}
 	return &Client{conn: conn, enc: json.NewEncoder(conn), dec: json.NewDecoder(conn)}, nil
 }
@@ -81,6 +102,17 @@ func (c *Client) Relay(e auction.RelayEntry) error {
 func (c *Client) PushReputation(raw []byte) error {
 	_, err := c.call(request{Op: "rep", Snap: raw})
 	return err
+}
+
+// Peers asks a peer coordinator for its advertised federation targets
+// ("spiffe@addr" entries). The caller's SVID must be authorized as a
+// federated peer.
+func (c *Client) Peers() ([]string, error) {
+	r, err := c.call(request{Op: "peers"})
+	if err != nil {
+		return nil, err
+	}
+	return r.Peers, nil
 }
 
 // Status fetches a coordinator state snapshot (agents, auctions, results).

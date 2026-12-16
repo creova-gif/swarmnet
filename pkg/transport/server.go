@@ -24,6 +24,11 @@ type Server struct {
 	// mTLS-authenticated — implementations must bind it to the snapshot's
 	// claimed coordinator identity.
 	SnapshotHandler func(peer string, raw []byte) error
+	// PeersHandler, when set, answers the "peers" op with this
+	// coordinator's advertised federation targets. The peer's SPIFFE ID is
+	// passed mTLS-authenticated — implementations must authorize the
+	// caller (peer lists are coordinator-to-coordinator information).
+	PeersHandler func(peer string) ([]string, error)
 }
 
 // NewServer returns a Server requiring client SVIDs rooted in ca.
@@ -72,6 +77,7 @@ type reply struct {
 	Result *a2a.ConsensusResult `json:"result,omitempty"`
 	Peer   string               `json:"peer,omitempty"`
 	Status *auction.Status      `json:"status,omitempty"`
+	Peers  []string             `json:"peers,omitempty"`
 }
 
 func (s *Server) handle(raw net.Conn) {
@@ -160,6 +166,17 @@ func (s *Server) handle(raw net.Conn) {
 				continue
 			}
 			enc.Encode(reply{OK: true})
+		case "peers":
+			if s.PeersHandler == nil {
+				fail(errors.New("peer discovery not enabled"))
+				continue
+			}
+			list, err := s.PeersHandler(peer)
+			if err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true, Peers: list})
 		case "status":
 			st := s.Coord.Status()
 			enc.Encode(reply{OK: true, Status: &st})

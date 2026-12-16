@@ -37,8 +37,9 @@ func main() {
 	caIn := flag.String("ca", "", "dev only: load an existing CA cert PEM instead of minting (pair with -ca-key for shared-CA federation)")
 	caKeyIn := flag.String("ca-key", "", "dev only: CA private key PEM matching -ca")
 	spiffeID := flag.String("spiffe", "spiffe://swarmnet/coordinator", "this coordinator's SPIFFE ID")
-	peers := flag.String("peers", "", "federated peers as spiffe@addr pairs, comma-separated (e.g. spiffe://swarmnet/coordinator-b@127.0.0.1:8444)")
-	peerInterval := flag.Duration("peer-interval", 30*time.Second, "federation push interval (bid relay + reputation snapshot)")
+	peers := flag.String("peers", "", "federated peers as spiffe@addr pairs, comma-separated (e.g. spiffe://swarmnet/coordinator-b@127.0.0.1:8444); outbound targets also authorized inbound")
+	acceptPeers := flag.String("accept-peers", "", "additional SPIFFE IDs authorized as federated peers for inbound ops only (relay, rep, peers) — never dialed, comma-separated")
+	peerInterval := flag.Duration("peer-interval", 30*time.Second, "federation push interval (bid relay + reputation snapshot + peer gossip)")
 	admins := flag.String("admins", "", "admin SPIFFE IDs allowed to open/close any auction, comma-separated")
 	trustDomain := flag.String("trust-domain", "", "restrict registration to this SPIFFE trust domain (empty = accept any)")
 	rateOps := flag.Int("rate-ops", 100, "per-agent op limit per window")
@@ -105,6 +106,10 @@ func main() {
 		alog.Sink(syncWriter{f})
 	}
 
+	// peerSet is the outbound federation dial set: -peers seeds plus
+	// targets discovered by gossip. relayAuth is the inbound allowlist:
+	// outbound peers plus any -accept-peers identities.
+	peerSet := federation.NewPeerSet(*spiffeID)
 	var peerSPIFFEs []string
 	if *peers != "" {
 		for _, p := range strings.Split(*peers, ",") {
@@ -116,7 +121,15 @@ func main() {
 			if !ok {
 				log.Fatalf("peers: %q is not spiffe@addr", p)
 			}
+			peerSet.Add(p)
 			peerSPIFFEs = append(peerSPIFFEs, id)
+		}
+	}
+	if *acceptPeers != "" {
+		for _, id := range strings.Split(*acceptPeers, ",") {
+			if id = strings.TrimSpace(id); id != "" {
+				peerSPIFFEs = append(peerSPIFFEs, id)
+			}
 		}
 	}
 
@@ -147,14 +160,15 @@ func main() {
 	}
 	srv := transport.NewServer(coord, ca.Pool, cert)
 	srv.SnapshotHandler = federation.SnapshotHandler(coord)
+	srv.PeersHandler = federation.PeerListHandler(coord.IsPeer, peerSet)
 
-	if len(peerSPIFFEs) > 0 {
+	if len(peerSet.List()) > 0 {
 		_, coordKey, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			log.Fatal(err)
 		}
-		go federate(coord, cert, ca.Pool, *spiffeID, coordKey, *peers, *peerInterval)
-		fmt.Printf("federating with %d peer(s) every %s\n", len(peerSPIFFEs), *peerInterval)
+		go federate(coord, cert, ca.Pool, *spiffeID, coordKey, peerSet, *peerInterval)
+		fmt.Printf("federating with %d peer(s) every %s\n", len(peerSet.List()), *peerInterval)
 	}
 
 	if *opsAddr != "" {
@@ -208,18 +222,17 @@ func main() {
 }
 
 // federate periodically pushes this coordinator's open-auction bids and
-// reputation snapshot to each configured peer. Best-effort: a peer being
-// down is logged and retried next interval.
+// reputation snapshot to each peer in the set, then asks the peer for its
+// own targets — gossiping discovered coordinators into the outbound set.
+// Best-effort: a peer being down or refusing is logged and retried next
+// interval. Discovered peers are outbound targets only; inbound relay
+// authorization always stays operator-configured.
 func federate(coord *auction.Coordinator, cert tls.Certificate, pool *x509.CertPool,
-	selfSPIFFE string, coordKey ed25519.PrivateKey, peersCSV string, interval time.Duration) {
+	selfSPIFFE string, coordKey ed25519.PrivateKey, peerSet *federation.PeerSet, interval time.Duration) {
 	tick := func() {
-		for _, p := range strings.Split(peersCSV, ",") {
-			p = strings.TrimSpace(p)
-			if p == "" {
-				continue
-			}
-			_, addr, _ := strings.Cut(p, "@")
-			cli, err := transport.Dial(addr, &tls.Config{
+		for _, p := range peerSet.List() {
+			id, addr, _ := strings.Cut(p, "@")
+			cli, err := transport.DialExpect(addr, id, &tls.Config{
 				Certificates: []tls.Certificate{cert},
 				RootCAs:      pool,
 				ServerName:   "swarmnet.test",
@@ -238,6 +251,11 @@ func federate(coord *auction.Coordinator, cert tls.Certificate, pool *x509.CertP
 			}
 			if err := federation.PushSnapshot(cli, coord, selfSPIFFE, coordKey); err != nil {
 				log.Printf("federation %s: snapshot: %v", addr, err)
+			}
+			if specs, err := cli.Peers(); err != nil {
+				log.Printf("federation %s: peers: %v", addr, err)
+			} else if n := peerSet.Merge(specs); n > 0 {
+				log.Printf("federation %s: discovered %d new peer(s)", addr, n)
 			}
 			cli.CloseConn()
 		}

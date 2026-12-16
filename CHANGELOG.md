@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased]
+
+- `peers` wire op: coordinators advertise their outbound federation
+  targets to authorized federated peers only (`PeersHandler` +
+  `federation.PeerListHandler` gated on `Coordinator.IsPeer`,
+  `Client.Peers`) — `TestPeerDiscoveryOverMTLS`
+- `federation.PeerSet`: deduped, self-excluding, capped (256) outbound
+  target set; `swarmnetd` gossip-merges discovered targets every
+  `-peer-interval`. Discovery widens the dial set only — inbound relay
+  authorization stays operator-configured (ADR 0005)
+- `swarmnetd -accept-peers`: inbound-only federated-peer authorization
+  (relay/rep/peers) for coordinators not in the outbound dial set
+- `transport.DialExpect`: federation dials now pin the peer's SPIFFE ID
+  to the server SVID URI SAN — an endpoint at an advertised address can't
+  impersonate a different coordinator
+
 ## [0.3.0] - 2026-12-14
 
 - `pkg/auction` — `Status()` snapshot + `Restore`: crash recovery rebuilds

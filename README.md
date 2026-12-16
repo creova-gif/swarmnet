@@ -52,8 +52,14 @@ go run ./cmd/swarmnetd -addr :8444 -ca ca.pem -ca-key ca-key.pem \
 ```
 
 Every `-peer-interval` (default 30s) each daemon relays its open-auction
-bids and pushes a signed reputation snapshot; snapshot identity is bound to
-the peer's mTLS SPIFFE ID and merge-min'd.
+bids, pushes a signed reputation snapshot (identity bound to the peer's
+mTLS SPIFFE ID, merge-min'd), and asks the peer for its own targets —
+gossiping newly discovered coordinators into its outbound dial set, with
+the dialed SVID pinned to the expected peer SPIFFE. Discovered peers are
+outbound targets only: inbound relay/query authorization stays
+operator-controlled via `-peers` plus `-accept-peers` (inbound-only
+SPIFFE IDs that are never dialed). One seed edge is enough to learn the
+whole mesh; ADR 0005 covers the trust model.
 
 ### Live LLM baseline
 

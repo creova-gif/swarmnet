@@ -40,6 +40,12 @@
 - [x] Live console: `swarmnetd -console :9090` serves an embedded single-page dashboard + `/api/status` + `/api/audit` — `pkg/console`
 - [x] Auto-federation: `swarmnetd -peers spiffe@addr,... -peer-interval 30s` periodically relays open-auction bids and pushes signed reputation snapshots (`rep` wire op, `federation.SnapshotHandler` binds snapshot identity to the mTLS peer); verified live between two daemons on a shared dev CA
 
+## Federation discovery — done 2026-12-15
+
+- [x] `peers` wire op: coordinator advertises its federation targets to authorized federated peers only (`PeersHandler` + `federation.PeerListHandler` gated on `Coordinator.IsPeer`) — `TestPeerDiscoveryOverMTLS`
+- [x] `federation.PeerSet`: deduped, self-excluding, capped (256) outbound target set; `swarmnetd` merges gossiped targets each `-peer-interval` — discovered peers are outbound targets only, never implicit relay authorization (ADR 0005)
+- [x] `-accept-peers` flag: inbound-only federated-peer authorization (relay/rep/peers) for coordinators this daemon should not dial
+
 ## Queued — needs decisions
 
 - [ ] Live LLM baseline execution (adapter ready; needs `OPENAI_API_KEY` + optional `SWARMNET_LLM_BASE`/`SWARMNET_LLM_MODEL`)

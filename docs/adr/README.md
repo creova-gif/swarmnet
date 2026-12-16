@@ -6,6 +6,7 @@
 | 0002 | [Byzantine quorum with equivocation nullification](0002-byzantine-quorum.md) | Accepted |
 | 0003 | [Transport-identity binding via BoundSession](0003-transport-identity-binding.md) | Accepted |
 | 0004 | [Federated bid relay with cryptographic re-verification](0004-federated-bid-relay.md) | Accepted |
+| 0005 | [Federated peer discovery with outbound-only gossip](0005-peer-discovery.md) | Accepted |
 
 Format: context → decision → consequences → alternatives. Add one ADR per
 significant design choice, per `AGENTS.md`.

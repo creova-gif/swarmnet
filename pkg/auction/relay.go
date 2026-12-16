@@ -36,6 +36,14 @@ func WithFederatedPeers(spiffeIDs ...string) Option {
 	}
 }
 
+// IsPeer reports whether spiffeID is authorized as a federated peer
+// coordinator (relay, reputation push, peer discovery).
+func (c *Coordinator) IsPeer(spiffeID string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.relayPeers[spiffeID]
+}
+
 // Relay admits a federated bid through an authorized peer session.
 func (s *BoundSession) Relay(e RelayEntry) error {
 	if !s.c.relayPeers[s.peer] {

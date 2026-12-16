@@ -32,6 +32,9 @@ append-only audit log. Covers `pkg/` (core) and `ee/` (governance boundary).
 | Core feature gated by `ee/` license check | Elevation | TB3 | `ee/` optional; license guard fails open for core | CI ee-removal step |
 | Tenant data crosses boundary in federation | Elevation | TB2 | `WithTrustDomain` pins registration to one SPIFFE trust domain; signed reputation snapshots share worst-case scores cross-coordinator | `TestTenantIsolation`, `TestReputationSnapshotSharing` |
 | Peer pushes reputation snapshot under another coordinator's identity | Spoofing | TB2 | `SnapshotHandler` binds `CoordinatorID` to the mTLS-authenticated peer + signature verifies | `TestSnapshotHandler` |
+| Federation topology leaked to ordinary agents | Info disclosure | TB2 | `peers` op gated on the federated-peer allowlist (`PeerListHandler` → `Coordinator.IsPeer`) | `TestPeerDiscoveryOverMTLS` |
+| Endpoint at an advertised address impersonates a peer coordinator | Spoofing | TB2 | `DialExpect` pins the dialed SVID URI SAN to the expected peer SPIFFE ID | `TestPeerDiscoveryOverMTLS` |
+| Hostile peer inflates the discovered set into a dial storm | DoS | TB2 | `PeerSet` dedup + `MaxPeerSet` cap; discovered peers never gain inbound authorization | `TestPeerSetCap` |
 | Ops/console endpoints leak coordinator state | Info disclosure | ops | Read-only, unauthenticated by design — operator MUST bind to localhost or front with an auth proxy; no write ops exposed | `TestConsoleEndpoints` |
 
 ## Coverage Status
@@ -90,6 +93,14 @@ Implemented and verified:
   authentication; intended for localhost/operator-network binding only
 - Deterministic outcomes — AgentID tie-break, covered by
   `TestDeterministicTieBreak` and `evals/fixtures/v1`
+- Peer discovery — `peers` op serves outbound targets to authorized
+  federated peers only; discovered coordinators become outbound targets
+  and never inherit inbound relay authorization (ADR 0005); covered by
+  `TestPeerDiscoveryOverMTLS`, `TestPeerSet`, `TestPeerSetCap`, and
+  `TestPeerListHandler`
+- Auction reopen semantics — a re-opened auction drops the prior round's
+  commits, reveals, and results (live path and audit replay agree);
+  covered by `TestReopenStartsFresh` and `evals/fixtures/v2`
 
 Queued (tracked in `TASKS.md`, required before M4):
 

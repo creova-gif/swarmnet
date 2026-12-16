@@ -1,0 +1,12 @@
+{
+  "id": "missing-capability",
+  "note": "Agents lacking the auction's required capability cannot commit (ErrMissingCapability).",
+  "agents": [{"cost": 6, "capabilities": ["bid"]}, {"cost": 9, "capabilities": ["bid", "analyze"]}],
+  "ops": [
+    {"op": "open", "capability": "analyze"},
+    {"op": "commit", "agent": 0, "price": 6, "expect_error": "ErrMissingCapability"},
+    {"op": "commit", "agent": 1, "price": 9},
+    {"op": "reveal", "agent": 1, "price": 9},
+    {"op": "close", "expect": {"winner": "agent-01", "clearing_price": 9}}
+  ]
+}

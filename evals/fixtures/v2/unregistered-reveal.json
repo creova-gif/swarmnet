@@ -1,0 +1,12 @@
+{
+  "id": "unregistered-reveal",
+  "note": "A reveal from an agent that never registered is rejected (ErrUnregistered).",
+  "agents": [{"cost": 5}, {"cost": 9, "unregistered": true}],
+  "ops": [
+    {"op": "open", "capability": "bid"},
+    {"op": "commit", "agent": 0, "price": 5},
+    {"op": "reveal", "agent": 0, "price": 5},
+    {"op": "reveal", "agent": 1, "price": 9, "expect_error": "ErrUnregistered"},
+    {"op": "close", "expect": {"winner": "agent-00", "clearing_price": 5}}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "id": "ghost-commit",
+  "note": "A sealed commitment alone never wins — only reveals count at settlement.",
+  "agents": [{"cost": 10}, {"cost": 12}],
+  "ops": [
+    {"op": "open", "capability": "bid"},
+    {"op": "commit", "agent": 0, "price": 10},
+    {"op": "commit", "agent": 1, "price": 12},
+    {"op": "reveal", "agent": 1, "price": 12},
+    {"op": "close", "expect": {"winner": "agent-01", "clearing_price": 12}}
+  ]
+}

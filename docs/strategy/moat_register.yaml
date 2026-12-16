@@ -57,7 +57,7 @@ moats:
     associated_capabilities:
       - "Versioned domain rulesets and evaluation fixtures"
       - "Authorized feedback & exception taxonomy capture (opt-in, portable)"
-    implementation_status: "Initial versioned edge-case fixture suite live with provenance manifest (evals/fixtures/v1); dataset breadth still thin"
+    implementation_status: "Versioned edge-case fixture suites live with provenance manifests (evals/fixtures/v1 settlement edges, v2 protocol-edge op sequences); dataset breadth still thin vs. real-world operational exceptions"
     research_dependencies:
       - "docs/research/RESEARCH_AGENDA.md"
     code_locations:
@@ -70,7 +70,7 @@ moats:
     evaluation_methodology: "Held-out domain benchmark accuracy vs. generic baselines"
     benchmark_baseline: "Public generic benchmarks"
     acceptance_threshold: "Statistically significant accuracy & reliability gain on held-out domain suite"
-    latest_verified_result: "synthetic tier: evals/fixtures/v1 live — 4 edge-case fixtures (single-bidder, tie-break, wide-spread, no-bids) with provenance manifest, replayed green by evals_test.go (2026-12-12)"
+    latest_verified_result: "synthetic tier: v1 — 4 settlement fixtures; v2 — 12 protocol-edge op-sequence fixtures (ghost-commit, reveal-without-commit, duplicate reveal/commit, bid-after-close, missing-capability, zero-price, reopen-after-close, foreign-domain, bid-cap, open-cap, unregistered-reveal), all replayed green (2026-12-16)"
     evidence_references:
       - "evals/fixtures/v1/manifest.json"
       - "evals/evals_test.go"

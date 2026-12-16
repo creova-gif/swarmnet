@@ -15,6 +15,14 @@
 - `transport.DialExpect`: federation dials now pin the peer's SPIFFE ID
   to the server SVID URI SAN — an endpoint at an advertised address can't
   impersonate a different coordinator
+- `evals/fixtures/v2`: op-sequence fixture format (per-op expected errors,
+  coordinator options) — 12 edge cases covering lifecycle gates,
+  capability checks, commit–reveal binding, throttles, trust-domain
+  registration
+- `pkg/auction`: reopening a settled auction now drops stale
+  commits/reveals/results instead of carrying old bids into the new
+  round — mirrored in `Restore` replay (`TestReopenStartsFresh`,
+  `reopen-after-close` fixture)
 
 ## [0.3.0] - 2026-12-14
 

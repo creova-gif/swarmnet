@@ -1,0 +1,15 @@
+{
+  "id": "reopen-after-close",
+  "note": "Reopening a settled auction starts a fresh round — prior commits/reveals/results are dropped, so the old winner's bid cannot carry over.",
+  "agents": [{"cost": 5}, {"cost": 10}],
+  "ops": [
+    {"op": "open", "capability": "bid"},
+    {"op": "commit", "agent": 0, "price": 5},
+    {"op": "reveal", "agent": 0, "price": 5},
+    {"op": "close", "expect": {"winner": "agent-00", "clearing_price": 5}},
+    {"op": "open", "capability": "bid"},
+    {"op": "commit", "agent": 1, "price": 10},
+    {"op": "reveal", "agent": 1, "price": 10},
+    {"op": "close", "expect": {"winner": "agent-01", "clearing_price": 10}}
+  ]
+}

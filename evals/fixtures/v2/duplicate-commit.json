@@ -1,0 +1,12 @@
+{
+  "id": "duplicate-commit",
+  "note": "A second commitment for the same auction+agent is rejected (ErrDuplicateCommit).",
+  "agents": [{"cost": 3}],
+  "ops": [
+    {"op": "open", "capability": "bid"},
+    {"op": "commit", "agent": 0, "price": 3},
+    {"op": "commit", "agent": 0, "price": 3, "expect_error": "ErrDuplicateCommit"},
+    {"op": "reveal", "agent": 0, "price": 3},
+    {"op": "close", "expect": {"winner": "agent-00", "clearing_price": 3}}
+  ]
+}

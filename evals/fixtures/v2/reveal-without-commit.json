@@ -1,0 +1,12 @@
+{
+  "id": "reveal-without-commit",
+  "note": "A reveal with no matching sealed commitment is rejected (ErrCommitMismatch); the honest bidder still wins.",
+  "agents": [{"cost": 8}, {"cost": 5}],
+  "ops": [
+    {"op": "open", "capability": "bid"},
+    {"op": "commit", "agent": 0, "price": 8},
+    {"op": "reveal", "agent": 0, "price": 8},
+    {"op": "reveal", "agent": 1, "price": 5, "expect_error": "ErrCommitMismatch"},
+    {"op": "close", "expect": {"winner": "agent-00", "clearing_price": 8}}
+  ]
+}

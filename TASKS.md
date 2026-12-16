@@ -40,6 +40,11 @@
 - [x] Live console: `swarmnetd -console :9090` serves an embedded single-page dashboard + `/api/status` + `/api/audit` — `pkg/console`
 - [x] Auto-federation: `swarmnetd -peers spiffe@addr,... -peer-interval 30s` periodically relays open-auction bids and pushes signed reputation snapshots (`rep` wire op, `federation.SnapshotHandler` binds snapshot identity to the mTLS peer); verified live between two daemons on a shared dev CA
 
+## Evals v2 + auction hardening — done 2026-12-16
+
+- [x] `evals/fixtures/v2`: op-sequence fixtures (open/commit/reveal/close with per-op expected errors + coordinator options) — 12 edge cases covering lifecycle gates, capability checks, commit–reveal binding, throttle caps, and trust-domain registration
+- [x] Reopen-after-close fix: re-opened auctions now drop stale commits/reveals/results — mirrored in `Coordinator.Restore` replay — `TestReopenStartsFresh` + `reopen-after-close` fixture
+
 ## Federation discovery — done 2026-12-15
 
 - [x] `peers` wire op: coordinator advertises its federation targets to authorized federated peers only (`PeersHandler` + `federation.PeerListHandler` gated on `Coordinator.IsPeer`) — `TestPeerDiscoveryOverMTLS`

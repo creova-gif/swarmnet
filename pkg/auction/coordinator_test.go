@@ -167,6 +167,48 @@ func TestLifecycleGates(t *testing.T) {
 	}
 }
 
+func TestReopenStartsFresh(t *testing.T) {
+	c, privs := setup(t, 2)
+	if err := c.Open("r", "bid"); err != nil {
+		t.Fatal(err)
+	}
+	bid := bidFor(t, "r", "a0", 1, privs[0])
+	if err := c.Commit("r", bid.AgentID, bid.Commitment()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Reveal(bid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Close("r"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Open("r", "bid"); err != nil {
+		t.Fatalf("reopen after close: %v", err)
+	}
+	// The old round's reveal must not carry into the reopened auction.
+	st := c.Status()
+	for _, a := range st.Auctions {
+		if a.ID == "r" && (a.Commits != 0 || a.Reveals != 0 || a.Result != nil) {
+			t.Fatalf("stale round state carried into reopen: %+v", a)
+		}
+	}
+	// The previous winner can bid again — a fresh round, not a dedup.
+	bid2 := bidFor(t, "r", "a0", 5, privs[0])
+	if err := c.Commit("r", bid2.AgentID, bid2.Commitment()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Reveal(bid2); err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.Close("r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.WinnerID != "a0" || res.ClearingPrice != 5 || res.TotalBids != 1 {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
 func TestCapabilityGate(t *testing.T) {
 	c, privs := setup(t, 2)
 	if err := c.Open("z", "execute"); err != nil {

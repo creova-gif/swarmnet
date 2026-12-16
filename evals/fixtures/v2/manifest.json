@@ -1,0 +1,22 @@
+{
+  "version": "v2",
+  "created": "2026-12-16",
+  "authored_by": "Sorvex Labs (Justin Mafie)",
+  "license": "Apache-2.0",
+  "provenance": "Hand-authored synthetic edge cases replayed as operation sequences through the sealed-bid Vickrey auction coordinator: lifecycle gates, capability checks, commit-reveal binding, throttle caps, and trust-domain registration. No customer, partner, or third-party data.",
+  "tier": "synthetic",
+  "fixtures": [
+    "ghost-commit.json",
+    "reveal-without-commit.json",
+    "duplicate-reveal.json",
+    "duplicate-commit.json",
+    "bid-after-close.json",
+    "missing-capability.json",
+    "zero-price.json",
+    "reopen-after-close.json",
+    "foreign-domain.json",
+    "bid-cap.json",
+    "open-cap.json",
+    "unregistered-reveal.json"
+  ]
+}

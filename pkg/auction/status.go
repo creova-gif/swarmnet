@@ -88,6 +88,12 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 			}
 			c.open[parts[0]] = parts[1]
 			c.openers[parts[0]] = parts[2]
+			// Mirror openAuction's reopen semantics: a re-opened auction
+			// starts fresh, so earlier rounds' state is dropped.
+			delete(c.closed, parts[0])
+			delete(c.commits, parts[0])
+			delete(c.reveals, parts[0])
+			delete(c.results, parts[0])
 		case "commit":
 			id, agent, commit, ok := parseCommit(ev.Payload)
 			if !ok {

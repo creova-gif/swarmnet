@@ -1,0 +1,13 @@
+{
+  "id": "zero-price",
+  "note": "A zero-price bid is admissible and wins; Vickrey clearing pays the second-lowest price.",
+  "agents": [{"cost": 0}, {"cost": 7}],
+  "ops": [
+    {"op": "open", "capability": "bid"},
+    {"op": "commit", "agent": 0, "price": 0},
+    {"op": "reveal", "agent": 0, "price": 0},
+    {"op": "commit", "agent": 1, "price": 7},
+    {"op": "reveal", "agent": 1, "price": 7},
+    {"op": "close", "expect": {"winner": "agent-00", "clearing_price": 7}}
+  ]
+}

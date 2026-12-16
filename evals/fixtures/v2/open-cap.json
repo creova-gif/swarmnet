@@ -1,0 +1,13 @@
+{
+  "id": "open-cap",
+  "note": "The concurrent-open-auction cap throttles a second open (ErrThrottle).",
+  "agents": [{"cost": 4}],
+  "options": {"max_open": 1},
+  "ops": [
+    {"op": "open", "capability": "bid"},
+    {"op": "open", "auction": "open-cap-2", "capability": "bid", "expect_error": "ErrThrottle"},
+    {"op": "commit", "agent": 0, "price": 4},
+    {"op": "reveal", "agent": 0, "price": 4},
+    {"op": "close", "expect": {"winner": "agent-00", "clearing_price": 4}}
+  ]
+}

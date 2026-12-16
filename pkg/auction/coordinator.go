@@ -178,6 +178,12 @@ func (c *Coordinator) openAuction(auctionID, requiredCapability, opener string) 
 			return ErrThrottle
 		}
 	}
+	// Reopening a settled auction starts a fresh round: stale commits,
+	// reveals, and results are dropped so old bids can't carry into the
+	// new price discovery. (No-ops for a brand-new auction ID.)
+	delete(c.commits, auctionID)
+	delete(c.reveals, auctionID)
+	delete(c.results, auctionID)
 	c.open[auctionID] = requiredCapability
 	c.openers[auctionID] = opener
 	delete(c.closed, auctionID)

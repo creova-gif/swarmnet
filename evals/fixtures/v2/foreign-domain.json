@@ -1,0 +1,12 @@
+{
+  "id": "foreign-domain",
+  "note": "With a pinned trust domain, registration from another SPIFFE domain is rejected (ErrBadSPIFFE); the tenant boundary holds.",
+  "agents": [{"cost": 8}, {"cost": 9, "spiffe": "spiffe://other.org/agent-x", "expect_register_error": "ErrBadSPIFFE"}],
+  "options": {"trust_domain": "swarmnet"},
+  "ops": [
+    {"op": "open", "capability": "bid"},
+    {"op": "commit", "agent": 0, "price": 8},
+    {"op": "reveal", "agent": 0, "price": 8},
+    {"op": "close", "expect": {"winner": "agent-00", "clearing_price": 8}}
+  ]
+}

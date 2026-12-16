@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.0] - 2026-12-16
 
 - `peers` wire op: coordinators advertise their outbound federation
   targets to authorized federated peers only (`PeersHandler` +

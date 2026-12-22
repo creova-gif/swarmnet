@@ -115,6 +115,20 @@ func (c *Client) Peers() ([]string, error) {
 	return r.Peers, nil
 }
 
+// GrantPeer asks the coordinator to authorize a federated peer coordinator
+// identity at runtime. The caller's SVID must be an authorized admin.
+func (c *Client) GrantPeer(spiffeID string) error {
+	_, err := c.call(request{Op: "grant-peer", Peer: spiffeID})
+	return err
+}
+
+// RevokePeer asks the coordinator to withdraw a federated peer's relay
+// authorization. The caller's SVID must be an authorized admin.
+func (c *Client) RevokePeer(spiffeID string) error {
+	_, err := c.call(request{Op: "revoke-peer", Peer: spiffeID})
+	return err
+}
+
 // Status fetches a coordinator state snapshot (agents, auctions, results).
 func (c *Client) Status() (*auction.Status, error) {
 	r, err := c.call(request{Op: "status"})

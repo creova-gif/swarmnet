@@ -59,6 +59,14 @@
     </tr></thead><tbody id="auctions"></tbody></table>
     <div class="empty" id="auctions-empty" hidden>no auctions</div>
   </section>
+  <section>
+    <h2>Federation</h2>
+    <table><thead><tr>
+      <th>peer</th><th class="num">relays</th>
+    </tr></thead><tbody id="peers"></tbody></table>
+    <div class="empty" id="peers-empty" hidden>no authorized peers</div>
+    <div class="empty" id="repmerges" hidden></div>
+  </section>
   <section class="audit">
     <h2>Audit trail</h2>
     <table><tbody id="audit"></tbody></table>
@@ -99,6 +107,14 @@ function render(st, evs) {
       `<td class="num">${r ? r.ClearingPrice.toFixed(2) : '—'}</td></tr>`;
   }).join('');
   $('auctions-empty').hidden = auctions.length > 0;
+
+  const fed = st.federation || {};
+  const peers = fed.peers || [];
+  $('peers').innerHTML = peers.map(p =>
+    `<tr><td>${esc(p.spiffe_id)}</td><td class="num">${p.relays}</td></tr>`).join('');
+  $('peers-empty').hidden = peers.length > 0;
+  $('repmerges').hidden = peers.length === 0 && !fed.rep_merges;
+  $('repmerges').textContent = `rep merges ingested: ${fed.rep_merges || 0}`;
 
   $('audit').innerHTML = evs.slice().reverse().map(e =>
     `<tr><td>#${e.seq}</td><td><span class="tag ${esc(e.type)}">${esc(e.type)}</span></td>` +

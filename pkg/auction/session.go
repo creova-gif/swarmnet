@@ -75,3 +75,22 @@ func (s *BoundSession) Reveal(bid *a2a.TaskBid) error {
 	}
 	return s.c.Reveal(bid)
 }
+
+// GrantPeer authorizes a federated peer coordinator identity at runtime —
+// restricted to sessions bound to an admin (WithAdmins).
+func (s *BoundSession) GrantPeer(spiffeID string) error {
+	if !s.c.admins[s.peer] {
+		return ErrNotAdmin
+	}
+	return s.c.GrantPeer(spiffeID)
+}
+
+// RevokePeer withdraws a federated peer's relay authorization at runtime —
+// restricted to sessions bound to an admin (WithAdmins).
+func (s *BoundSession) RevokePeer(spiffeID string) error {
+	if !s.c.admins[s.peer] {
+		return ErrNotAdmin
+	}
+	s.c.RevokePeer(spiffeID)
+	return nil
+}

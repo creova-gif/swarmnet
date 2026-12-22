@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -711,5 +712,123 @@ func TestSessionLifecycleBinding(t *testing.T) {
 	}
 	if _, err := admin.Close("lc2"); err != ErrNoBids {
 		t.Fatalf("admin close should reach settlement: %v", err)
+	}
+}
+
+// Admin-gated peer rotation: grant/revoke mutate the relay allowlist at
+// runtime, transitions are audit-logged, and Restore replays them in order
+// so the final allowlist survives crash recovery.
+func TestPeerRotation(t *testing.T) {
+	l := audit.New()
+	c := NewCoordinator(l, WithAdmins("spiffe://swarmnet/ops"))
+	admin := c.Session("spiffe://swarmnet/ops")
+	agent := c.Session("spiffe://swarmnet/a0")
+	peerB := "spiffe://org-b/coord-b"
+
+	if err := agent.GrantPeer(peerB); !errors.Is(err, ErrNotAdmin) {
+		t.Fatalf("non-admin grant: %v, want ErrNotAdmin", err)
+	}
+	if err := agent.RevokePeer(peerB); !errors.Is(err, ErrNotAdmin) {
+		t.Fatalf("non-admin revoke: %v, want ErrNotAdmin", err)
+	}
+	if err := admin.GrantPeer("not-a-spiffe"); !errors.Is(err, ErrBadSPIFFE) {
+		t.Fatalf("bad SPIFFE grant: %v, want ErrBadSPIFFE", err)
+	}
+
+	if err := admin.GrantPeer(peerB); err != nil {
+		t.Fatal(err)
+	}
+	if !c.IsPeer(peerB) {
+		t.Fatal("granted peer not authorized")
+	}
+	// Granted, the peer clears the relay allowlist gate and fails deeper —
+	// on entry validation — not with ErrNotPeer.
+	psess := c.Session(peerB)
+	if err := psess.Relay(RelayEntry{}); errors.Is(err, ErrNotPeer) {
+		t.Fatal("granted peer still rejected by relay gate")
+	}
+
+	if err := admin.RevokePeer(peerB); err != nil {
+		t.Fatal(err)
+	}
+	if c.IsPeer(peerB) {
+		t.Fatal("revoked peer still authorized")
+	}
+	if err := psess.Relay(RelayEntry{}); !errors.Is(err, ErrNotPeer) {
+		t.Fatalf("revoked peer relay: %v, want ErrNotPeer", err)
+	}
+
+	// Replay: grant then revoke leaves the peer unauthorized.
+	c2 := NewCoordinator(audit.New())
+	if err := c2.Restore(l); err != nil {
+		t.Fatal(err)
+	}
+	if c2.IsPeer(peerB) {
+		t.Fatal("restored coordinator kept revoked peer")
+	}
+
+	// Re-grant ends the log with the peer authorized — restore must agree.
+	if err := admin.GrantPeer(peerB); err != nil {
+		t.Fatal(err)
+	}
+	c3 := NewCoordinator(audit.New())
+	if err := c3.Restore(l); err != nil {
+		t.Fatal(err)
+	}
+	if !c3.IsPeer(peerB) {
+		t.Fatal("restored coordinator lost granted peer")
+	}
+}
+
+// Relay accounting: admitted relayed entries are counted per peer and
+// surfaced through Status().Federation for operator observability.
+func TestFederationStatus(t *testing.T) {
+	c := NewCoordinator(audit.New())
+	peerB := "spiffe://org-b/coord-b"
+	if err := c.GrantPeer(peerB); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Open("f", "bid"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Relay one valid entry through peer B's session — the card must live
+	// in the peer's own trust domain.
+	_, privB, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cardB := a2a.CapabilityCard{
+		AgentID:      "b0",
+		SPIFFEID:     "spiffe://org-b/agent-b0",
+		Capabilities: []string{"bid"},
+	}
+	cardB.Sign(privB)
+	bid := bidFor(t, "f", "b0", 12, privB)
+	psess := c.Session(peerB)
+	if err := psess.Relay(RelayEntry{Card: cardB, Commit: bid.Commitment(), Bid: bid}); err != nil {
+		t.Fatal(err)
+	}
+	c.MergeReputation(map[string]float64{"b0": 0.5})
+
+	st := c.Status()
+	if len(st.Federation.Peers) != 1 || st.Federation.Peers[0].SPIFFEID != peerB {
+		t.Fatalf("federation peers = %+v", st.Federation.Peers)
+	}
+	if st.Federation.Peers[0].Relays != 1 {
+		t.Fatalf("relay count = %d, want 1", st.Federation.Peers[0].Relays)
+	}
+	if st.Federation.RepMerges != 1 {
+		t.Fatalf("rep merges = %d, want 1", st.Federation.RepMerges)
+	}
+
+	// Counters survive restore: the audit log is the source of truth.
+	c2 := NewCoordinator(audit.New(), WithFederatedPeers(peerB))
+	if err := c2.Restore(c.Log); err != nil {
+		t.Fatal(err)
+	}
+	st2 := c2.Status()
+	if len(st2.Federation.Peers) != 1 || st2.Federation.Peers[0].Relays != 1 || st2.Federation.RepMerges != 1 {
+		t.Fatalf("restored federation = %+v", st2.Federation)
 	}
 }

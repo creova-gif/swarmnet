@@ -69,6 +69,7 @@ type request struct {
 	Commit     string              `json:"commit,omitempty"` // base64
 	Bid        *a2a.TaskBid        `json:"bid,omitempty"`
 	Snap       json.RawMessage     `json:"snap,omitempty"`
+	Peer       string              `json:"peer,omitempty"` // target SPIFFE (grant-peer/revoke-peer)
 }
 
 type reply struct {
@@ -177,6 +178,18 @@ func (s *Server) handle(raw net.Conn) {
 				continue
 			}
 			enc.Encode(reply{OK: true, Peers: list})
+		case "grant-peer":
+			if err := sess.GrantPeer(req.Peer); err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true})
+		case "revoke-peer":
+			if err := sess.RevokePeer(req.Peer); err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true})
 		case "status":
 			st := s.Coord.Status()
 			enc.Encode(reply{OK: true, Status: &st})

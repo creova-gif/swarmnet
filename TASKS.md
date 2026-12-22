@@ -51,6 +51,12 @@
 - [x] `federation.PeerSet`: deduped, self-excluding, capped (256) outbound target set; `swarmnetd` merges gossiped targets each `-peer-interval` — discovered peers are outbound targets only, never implicit relay authorization (ADR 0005)
 - [x] `-accept-peers` flag: inbound-only federated-peer authorization (relay/rep/peers) for coordinators this daemon should not dial
 
+## Peer rotation + relay observability — done 2026-12-16
+
+- [x] `Coordinator.GrantPeer`/`RevokePeer`: runtime mutation of the federated-peer allowlist, audit-logged as `peer-grant`/`peer-revoke` and replayed by `Restore` — the log is state-of-record over launch flags (ADR 0006)
+- [x] Admin-gated bound sessions + `grant-peer`/`revoke-peer` wire ops + `Client` methods + `agent -op grant-peer -peer …` (daemon needs only `-admins`) — `TestPeerRotation`, `TestPeerRotationOverMTLS`
+- [x] `Status().Federation`: authorized peers, per-peer admitted relay counts, rep-merge totals — counters replayed from the audit log (`TestFederationStatus`)
+
 ## Queued — needs decisions
 
 - [ ] Live LLM baseline execution (adapter ready; needs `OPENAI_API_KEY` + optional `SWARMNET_LLM_BASE`/`SWARMNET_LLM_MODEL`)

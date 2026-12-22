@@ -28,7 +28,8 @@ func main() {
 	agent := flag.String("agent", "", "agent ID (required)")
 	capability := flag.String("capability", "bid", "advertised capability")
 	keyFile := flag.String("key", "", "agent signing key PEM; generated+persisted on first use (required for bid after register)")
-	op := flag.String("op", "register", "register|open|bid|settle|status")
+	op := flag.String("op", "register", "register|open|bid|settle|status|grant-peer|revoke-peer")
+	peerID := flag.String("peer", "", "peer coordinator SPIFFE ID (grant-peer/revoke-peer)")
 	auction := flag.String("auction", "task-1", "auction ID")
 	price := flag.Float64("price", 10, "bid price")
 	flag.Parse()
@@ -106,6 +107,16 @@ func main() {
 			log.Fatal(err)
 		}
 		out["status"] = st
+	case "grant-peer":
+		if err := cl.GrantPeer(*peerID); err != nil {
+			log.Fatal(err)
+		}
+		out["peer"] = *peerID
+	case "revoke-peer":
+		if err := cl.RevokePeer(*peerID); err != nil {
+			log.Fatal(err)
+		}
+		out["peer"] = *peerID
 	default:
 		log.Fatalf("unknown op %q", *op)
 	}

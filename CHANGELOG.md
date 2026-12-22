@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+- Admin-gated peer rotation: `grant-peer`/`revoke-peer` wire ops mutate
+  the federated-peer allowlist at runtime — restricted to `WithAdmins`
+  identities (`ErrNotAdmin`), audit-logged as `peer-grant`/`peer-revoke`,
+  and replayed by `Restore` so rotation survives crash recovery (ADR 0006,
+  `TestPeerRotation`, `TestPeerRotationOverMTLS`)
+- `Client.GrantPeer`/`RevokePeer` + `agent -op grant-peer|revoke-peer
+  -peer spiffe://…` — no new daemon flags, uses the existing `-admins`
+  allowlist
+- `Status().Federation`: authorized peers, per-peer admitted relay
+  counts, and reputation merges ingested — counters replay from the audit
+  log (`TestFederationStatus`)
+
 ## [0.4.0] - 2026-12-16
 
 - `peers` wire op: coordinators advertise their outbound federation

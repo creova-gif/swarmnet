@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/creova-gif/swarmnet/pkg/auction"
@@ -150,5 +151,69 @@ func TestPeerDiscoveryOverMTLS(t *testing.T) {
 	stranger := dial("spiffe://org-a/agent-9")
 	if _, err := stranger.Peers(); err == nil {
 		t.Fatal("peers query from unauthorized identity accepted")
+	}
+}
+
+// Rotation over the wire: an admin grants and revokes a federated peer at
+// runtime; a non-admin identity is refused with ErrNotAdmin.
+func TestPeerRotationOverMTLS(t *testing.T) {
+	ca, err := transport.NewDevCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	certOf := func(spiffe, dns string) tls.Certificate {
+		names := []string{}
+		if dns != "" {
+			names = append(names, dns)
+		}
+		c, err := ca.Issue(spiffe, names...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+
+	coord := auction.NewCoordinator(audit.New(),
+		auction.WithAdmins("spiffe://swarmnet/ops"))
+	srv := transport.NewServer(coord, ca.Pool, certOf("spiffe://org-a/coord-a", "swarmnet.test"))
+
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", srv.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go srv.Serve(ln)
+
+	dial := func(spiffe string) *transport.Client {
+		cl, err := transport.Dial(ln.Addr().String(),
+			transport.ClientConfig(ca.Pool, certOf(spiffe, ""), "swarmnet.test"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { cl.CloseConn() })
+		return cl
+	}
+
+	peerB := "spiffe://org-b/coord-b"
+	admin := dial("spiffe://swarmnet/ops")
+	if err := admin.GrantPeer(peerB); err != nil {
+		t.Fatal(err)
+	}
+	if !coord.IsPeer(peerB) {
+		t.Fatal("wire grant did not authorize peer")
+	}
+	if err := admin.RevokePeer(peerB); err != nil {
+		t.Fatal(err)
+	}
+	if coord.IsPeer(peerB) {
+		t.Fatal("wire revoke left peer authorized")
+	}
+
+	// A non-admin identity cannot rotate the allowlist. Wire errors arrive
+	// as plain strings, so match the sentinel's message.
+	stranger := dial("spiffe://org-b/coord-b")
+	err = stranger.GrantPeer(peerB)
+	if err == nil || !strings.Contains(err.Error(), "not an authorized admin") {
+		t.Fatalf("non-admin grant: %v, want ErrNotAdmin", err)
 	}
 }

@@ -117,7 +117,7 @@ moats:
       - "Authorized peer-coordinator bid relay with cryptographic re-verification (ADR 0004)"
       - "Signed reputation snapshots with merge-min sharing across trust domains"
       - "Tenant isolation via SPIFFE trust domains"
-    implementation_status: "Federated bid relay + signed reputation snapshots implemented and tested over mTLS (TestFederatedRelayOverMTLS, TestReputationSnapshotSharing); daemon auto-federation (-peers/-peer-interval) verified live between two coordinators on a shared dev CA; peer discovery via 'peers' gossip op landed 2026-12-15 (ADR 0005, TestPeerDiscoveryOverMTLS) — discovered coordinators become outbound targets only, inbound authorization stays operator-set; multi-org deployment unproven"
+    implementation_status: "Federated bid relay + signed reputation snapshots implemented and tested over mTLS (TestFederatedRelayOverMTLS, TestReputationSnapshotSharing); daemon auto-federation (-peers/-peer-interval) verified live between two coordinators on a shared dev CA; peer discovery via 'peers' gossip op landed 2026-12-15 (ADR 0005, TestPeerDiscoveryOverMTLS) — discovered coordinators become outbound targets only, inbound authorization stays operator-set; admin-gated runtime rotation + per-peer relay observability landed 2026-12-16 (ADR 0006, TestPeerRotation*, TestFederationStatus); multi-org deployment unproven"
     research_dependencies: []
     code_locations:
       - "pkg/federation/"
@@ -129,7 +129,7 @@ moats:
     evaluation_methodology: "Over-the-wire federation tests; future adoption metrics (peer count, relay volume, reputation coverage)"
     benchmark_baseline: "Single-coordinator in-process auctions"
     acceptance_threshold: "Two+ production coordinators relaying bids and reputation across distinct trust domains"
-    latest_verified_result: "synthetic tier: org-b agent's bid relayed through peer SVID into org-a auction over real mTLS and settled correctly; unauthorized relays rejected (2026-12-13); peers op returns outbound targets to authorized peers only, gossip merge dedups/skips self, ordinary agents rejected (2026-12-15)"
+    latest_verified_result: "synthetic tier: org-b agent's bid relayed through peer SVID into org-a auction over real mTLS and settled correctly; unauthorized relays rejected (2026-12-13); peers op returns outbound targets to authorized peers only, gossip merge dedups/skips self, ordinary agents rejected (2026-12-15); admin grant/revoke mutates relayPeers over the wire, transitions replay from the audit log, Status().Federation reports per-peer relay counts (2026-12-16)"
     evidence_references:
       - "pkg/federation/relay_test.go"
       - "docs/adr/0004-federated-bid-relay.md"

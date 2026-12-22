@@ -29,6 +29,7 @@ var (
 	ErrThrottle          = errors.New("auction: throttle limit exceeded")
 	ErrRateLimited       = errors.New("auction: agent rate limit exceeded")
 	ErrReputation        = errors.New("auction: agent reputation below threshold")
+	ErrNotAdmin          = errors.New("auction: identity is not an authorized admin")
 )
 
 type Coordinator struct {
@@ -57,6 +58,8 @@ type Coordinator struct {
 	trustDomain string // if set, only this SPIFFE trust domain may participate
 
 	relayPeers map[string]bool   // federated peer coordinator SPIFFE IDs
+	relayCount map[string]int    // relayed entries admitted, per peer SPIFFE
+	repMerges  int               // reputation snapshots merged
 	openers    map[string]string // auctionID → SPIFFE ID that opened it ("" = unbound/in-process)
 	admins     map[string]bool   // SPIFFE IDs allowed to close any auction
 }
@@ -126,6 +129,7 @@ func NewCoordinator(l *audit.Log, opts ...Option) *Coordinator {
 		now:        time.Now,
 		rep:        map[string]float64{},
 		relayPeers: map[string]bool{},
+		relayCount: map[string]int{},
 		openers:    map[string]string{},
 		admins:     map[string]bool{},
 	}
@@ -353,6 +357,35 @@ func (c *Coordinator) Reputations() map[string]float64 {
 	return out
 }
 
+// GrantPeer authorizes spiffeID as a federated peer coordinator (relay,
+// reputation push, peer discovery). Idempotent; transitions are
+// audit-logged so rotation survives crash recovery.
+func (c *Coordinator) GrantPeer(spiffeID string) error {
+	if !a2a.ValidSPIFFE(spiffeID) {
+		return ErrBadSPIFFE
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.relayPeers[spiffeID] {
+		return nil
+	}
+	c.relayPeers[spiffeID] = true
+	c.Log.Append("peer-grant", []byte(spiffeID))
+	return nil
+}
+
+// RevokePeer removes spiffeID from the federated-peer allowlist.
+// Idempotent; transitions are audit-logged.
+func (c *Coordinator) RevokePeer(spiffeID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.relayPeers[spiffeID] {
+		return
+	}
+	delete(c.relayPeers, spiffeID)
+	c.Log.Append("peer-revoke", []byte(spiffeID))
+}
+
 // MergeReputation folds a peer coordinator's scores into the local table
 // with min semantics — an agent's trust is the worst any coordinator has
 // observed, so reconnecting can never launder a bad record.
@@ -364,6 +397,7 @@ func (c *Coordinator) MergeReputation(scores map[string]float64) {
 			c.rep[a] = r
 		}
 	}
+	c.repMerges++
 	c.Log.Append("rep-merge", []byte(fmt.Sprintf("agents=%d", len(scores))))
 }
 

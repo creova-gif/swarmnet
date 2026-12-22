@@ -103,6 +103,7 @@ func (c *Coordinator) relay(peer string, e RelayEntry) error {
 		c.reveals[e.Bid.AuctionID] = r
 	}
 	r[e.Bid.AgentID] = e.Bid
+	c.relayCount[peer]++
 	c.Log.Append("relay", []byte(fmt.Sprintf("%s|%s|%s|%x", peer, e.Bid.AuctionID, e.Bid.AgentID, e.Commit)))
 	c.Log.Append("reveal", append(e.Bid.Payload(), e.Bid.Signature...))
 	return nil

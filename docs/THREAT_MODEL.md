@@ -35,6 +35,7 @@ append-only audit log. Covers `pkg/` (core) and `ee/` (governance boundary).
 | Federation topology leaked to ordinary agents | Info disclosure | TB2 | `peers` op gated on the federated-peer allowlist (`PeerListHandler` → `Coordinator.IsPeer`) | `TestPeerDiscoveryOverMTLS` |
 | Endpoint at an advertised address impersonates a peer coordinator | Spoofing | TB2 | `DialExpect` pins the dialed SVID URI SAN to the expected peer SPIFFE ID | `TestPeerDiscoveryOverMTLS` |
 | Hostile peer inflates the discovered set into a dial storm | DoS | TB2 | `PeerSet` dedup + `MaxPeerSet` cap; discovered peers never gain inbound authorization | `TestPeerSetCap` |
+| Non-admin identity rotates the federated-peer allowlist | Elevation | TB2 | `grant-peer`/`revoke-peer` bound to the `WithAdmins` allowlist (`ErrNotAdmin`); transitions audit-logged as `peer-grant`/`peer-revoke` | `TestPeerRotation`, `TestPeerRotationOverMTLS` |
 | Ops/console endpoints leak coordinator state | Info disclosure | ops | Read-only, unauthenticated by design — operator MUST bind to localhost or front with an auth proxy; no write ops exposed | `TestConsoleEndpoints` |
 
 ## Coverage Status
@@ -101,6 +102,13 @@ Implemented and verified:
 - Auction reopen semantics — a re-opened auction drops the prior round's
   commits, reveals, and results (live path and audit replay agree);
   covered by `TestReopenStartsFresh` and `evals/fixtures/v2`
+- Peer rotation — `grant-peer`/`revoke-peer` wire ops mutate the
+  federated-peer allowlist at runtime, restricted to `WithAdmins`
+  identities and audit-logged for replay (ADR 0006); covered by
+  `TestPeerRotation` and `TestPeerRotationOverMTLS`
+- Relay observability — `Status().Federation` reports authorized peers,
+  per-peer admitted relay counts, and reputation merges ingested;
+  counters replay from the audit log (`TestFederationStatus`)
 
 Queued (tracked in `TASKS.md`, required before M4):
 
@@ -109,8 +117,10 @@ Queued (tracked in `TASKS.md`, required before M4):
   and rotate them (currently long-lived test certs only)
 - Federated relay hardening — cross-org bidding ships via authorized-peer
   relays with full cryptographic re-verification (ADR 0004,
-  `TestFederatedRelayOverMTLS`); remaining gap is production-grade peer
-  rotation + relay observability, not trust enforcement
+  `TestFederatedRelayOverMTLS`), admin-gated runtime rotation
+  (`grant-peer`/`revoke-peer`, ADR 0006), and per-peer relay accounting in
+  `Status().Federation`; remaining gap is SPIRE-issued SVID rotation, not
+  trust enforcement
 
 ## Residual Risk & Gates
 

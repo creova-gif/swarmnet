@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -30,11 +31,27 @@ type AuctionInfo struct {
 	Result     *a2a.ConsensusResult `json:"result,omitempty"`
 }
 
+// PeerInfo is one authorized federated peer coordinator and how many of
+// its relayed entries have been admitted locally.
+type PeerInfo struct {
+	SPIFFEID string `json:"spiffe_id"`
+	Relays   int    `json:"relays"`
+}
+
+// FederationInfo summarizes cross-coordinator state: the authorized peer
+// allowlist, per-peer admitted relay counts, and reputation merges
+// ingested — the observability surface for federated clearing.
+type FederationInfo struct {
+	Peers     []PeerInfo `json:"peers"`
+	RepMerges int        `json:"rep_merges"`
+}
+
 // Status is a point-in-time snapshot of coordinator state.
 type Status struct {
-	Agents   []AgentInfo   `json:"agents"`
-	Auctions []AuctionInfo `json:"auctions"`
-	Events   int           `json:"events"`
+	Agents     []AgentInfo    `json:"agents"`
+	Auctions   []AuctionInfo  `json:"auctions"`
+	Federation FederationInfo `json:"federation"`
+	Events     int            `json:"events"`
 }
 
 // Status returns a consistent snapshot for ops surfaces (wire `status` op,
@@ -62,13 +79,26 @@ func (c *Coordinator) Status() Status {
 			Result:     c.results[id],
 		})
 	}
+	st.Federation.RepMerges = c.repMerges
+	for id := range c.relayPeers {
+		st.Federation.Peers = append(st.Federation.Peers, PeerInfo{
+			SPIFFEID: id,
+			Relays:   c.relayCount[id],
+		})
+	}
+	sort.Slice(st.Federation.Peers, func(i, j int) bool {
+		return st.Federation.Peers[i].SPIFFEID < st.Federation.Peers[j].SPIFFEID
+	})
 	return st
 }
 
 // Restore rebuilds coordinator state from a loaded audit log — the crash
 // recovery path for `swarmnetd -audit`. Cards, open auctions, commitments,
-// reveals, and settled results are all reconstructed. Events from the legacy
-// (pre-persistence) payload format that can't be parsed are skipped.
+// reveals, settled results, peer allowlist transitions, and relay/rep-merge
+// counters are all reconstructed. Events from the legacy (pre-persistence)
+// payload format that can't be parsed are skipped. The log is the
+// state-of-record: a replayed peer-revoke overrides WithFederatedPeers
+// flags applied at construction (ADR 0006).
 func (c *Coordinator) Restore(l *audit.Log) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -131,6 +161,17 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 				AuctionID: parts[0], WinnerID: parts[1],
 				ClearingPrice: clearing, TotalBids: total,
 			}
+		case "peer-grant":
+			c.relayPeers[string(ev.Payload)] = true
+		case "peer-revoke":
+			delete(c.relayPeers, string(ev.Payload))
+		case "relay":
+			// Payload: peer|auction|agent|commit-hex
+			if i := strings.IndexByte(string(ev.Payload), '|'); i > 0 {
+				c.relayCount[string(ev.Payload[:i])]++
+			}
+		case "rep-merge":
+			c.repMerges++
 		case "penalty":
 			parts := strings.Split(string(ev.Payload), "|")
 			if len(parts) != 2 {

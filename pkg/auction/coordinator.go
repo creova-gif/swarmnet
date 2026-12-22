@@ -57,11 +57,14 @@ type Coordinator struct {
 
 	trustDomain string // if set, only this SPIFFE trust domain may participate
 
-	relayPeers map[string]bool   // federated peer coordinator SPIFFE IDs
-	relayCount map[string]int    // relayed entries admitted, per peer SPIFFE
-	repMerges  int               // reputation snapshots merged
-	openers    map[string]string // auctionID → SPIFFE ID that opened it ("" = unbound/in-process)
-	admins     map[string]bool   // SPIFFE IDs allowed to close any auction
+	relayPeers map[string]bool // federated peer coordinator SPIFFE IDs
+	relayCount map[string]int  // relayed entries admitted, per peer SPIFFE
+	repMerges  int             // reputation snapshots merged
+
+	negotiations map[string]*negotiation // bilateral offer/counter-offer sessions
+	maxNegRounds int                     // offer cap per negotiation (WithMaxNegRounds)
+	openers      map[string]string       // auctionID → SPIFFE ID that opened it ("" = unbound/in-process)
+	admins       map[string]bool         // SPIFFE IDs allowed to close any auction
 }
 
 type Option func(*Coordinator)
@@ -130,8 +133,11 @@ func NewCoordinator(l *audit.Log, opts ...Option) *Coordinator {
 		rep:        map[string]float64{},
 		relayPeers: map[string]bool{},
 		relayCount: map[string]int{},
-		openers:    map[string]string{},
-		admins:     map[string]bool{},
+
+		negotiations: map[string]*negotiation{},
+		maxNegRounds: 32,
+		openers:      map[string]string{},
+		admins:       map[string]bool{},
 	}
 	for _, o := range opts {
 		o(c)

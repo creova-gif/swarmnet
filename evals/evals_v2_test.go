@@ -31,16 +31,21 @@ type agentSpec struct {
 type opSpec struct {
 	Op         string       `json:"op"`
 	Agent      int          `json:"agent"`
+	Counter    int          `json:"counter"` // counterparty agent index (neg-open)
 	Price      float64      `json:"price"`
+	Round      int          `json:"round"` // offer round (neg-offer)
+	Terms      string       `json:"terms"`
 	Capability string       `json:"capability"`
 	Auction    string       `json:"auction"`
+	Neg        string       `json:"neg"` // negotiation ID (neg-* ops)
 	ExpectErr  string       `json:"expect_error"`
 	Expect     *expectBlock `json:"expect"`
 }
 
 type expectBlock struct {
-	Winner        string  `json:"winner"`
-	ClearingPrice float64 `json:"clearing_price"`
+	Winner         string  `json:"winner"`
+	ClearingPrice  float64 `json:"clearing_price"`
+	AgreementPrice float64 `json:"agreement_price"`
 }
 
 type fixtureV2 struct {
@@ -48,9 +53,10 @@ type fixtureV2 struct {
 	Note    string      `json:"note"`
 	Agents  []agentSpec `json:"agents"`
 	Options struct {
-		TrustDomain string `json:"trust_domain"`
-		MaxBids     int    `json:"max_bids"`
-		MaxOpen     int    `json:"max_open"`
+		TrustDomain  string `json:"trust_domain"`
+		MaxBids      int    `json:"max_bids"`
+		MaxOpen      int    `json:"max_open"`
+		MaxNegRounds int    `json:"max_neg_rounds"`
 	} `json:"options"`
 	Ops []opSpec `json:"ops"`
 }
@@ -71,6 +77,12 @@ var errByName = map[string]error{
 	"ErrRateLimited":       auction.ErrRateLimited,
 	"ErrReputation":        auction.ErrReputation,
 	"ErrNotPeer":           auction.ErrNotPeer,
+	"ErrNegNotOpen":        auction.ErrNegNotOpen,
+	"ErrNotParty":          auction.ErrNotParty,
+	"ErrNotYourTurn":       auction.ErrNotYourTurn,
+	"ErrBadOfferSig":       auction.ErrBadOfferSig,
+	"ErrNoStandingOffer":   auction.ErrNoStandingOffer,
+	"ErrNegExpired":        auction.ErrNegExpired,
 }
 
 func loadFixturesV2(t *testing.T) []fixtureV2 {
@@ -129,15 +141,23 @@ func TestEdgeCaseFixturesV2(t *testing.T) {
 			if fx.Options.MaxOpen > 0 {
 				opts = append(opts, auction.WithMaxOpenAuctions(fx.Options.MaxOpen))
 			}
+			if fx.Options.MaxNegRounds > 0 {
+				opts = append(opts, auction.WithMaxNegRounds(fx.Options.MaxNegRounds))
+			}
 			c := auction.NewCoordinator(l, opts...)
 
 			privs := make([]ed25519.PrivateKey, len(fx.Agents))
+			spiffes := make([]string, len(fx.Agents))
 			for i, a := range fx.Agents {
 				_, priv, err := ed25519.GenerateKey(rand.Reader)
 				if err != nil {
 					t.Fatal(err)
 				}
 				privs[i] = priv
+				spiffes[i] = a.SPIFFE
+				if spiffes[i] == "" {
+					spiffes[i] = fmt.Sprintf("spiffe://swarmnet/agent-%02d", i)
+				}
 				if a.Unregistered {
 					continue
 				}
@@ -145,13 +165,9 @@ func TestEdgeCaseFixturesV2(t *testing.T) {
 				if caps == nil {
 					caps = []string{"bid"}
 				}
-				spiffe := a.SPIFFE
-				if spiffe == "" {
-					spiffe = fmt.Sprintf("spiffe://swarmnet/agent-%02d", i)
-				}
 				card := a2a.CapabilityCard{
 					AgentID:      fmt.Sprintf("agent-%02d", i),
-					SPIFFEID:     spiffe,
+					SPIFFEID:     spiffes[i],
 					Capabilities: caps,
 					CostPerTask:  a.Cost,
 				}
@@ -175,8 +191,46 @@ func TestEdgeCaseFixturesV2(t *testing.T) {
 				return b
 			}
 
+			agentID := func(i int) string { return fmt.Sprintf("agent-%02d", i) }
+			negID := func(o opSpec) string {
+				if o.Neg != "" {
+					return o.Neg
+				}
+				return fx.ID
+			}
+			offerFor := func(o opSpec) *a2a.Offer {
+				of := &a2a.Offer{
+					NegotiationID: negID(o),
+					Round:         o.Round,
+					AgentID:       agentID(o.Agent),
+					Price:         o.Price,
+					Terms:         o.Terms,
+				}
+				of.Sign(privs[o.Agent])
+				return of
+			}
+
 			for j, o := range fx.Ops {
 				switch o.Op {
+				case "neg-open":
+					sess := c.Session(spiffes[o.Agent])
+					checkErr(t, sess.OpenNegotiation(negID(o), agentID(o.Counter), o.Capability), o.ExpectErr)
+				case "neg-offer":
+					sess := c.Session(spiffes[o.Agent])
+					checkErr(t, sess.Offer(offerFor(o)), o.ExpectErr)
+				case "neg-accept":
+					sess := c.Session(spiffes[o.Agent])
+					ag, err := sess.Accept(negID(o))
+					checkErr(t, err, o.ExpectErr)
+					if err != nil {
+						continue
+					}
+					if o.Expect != nil && ag.Price != o.Expect.AgreementPrice {
+						t.Fatalf("op %d: agreement price = %v, want %v", j, ag.Price, o.Expect.AgreementPrice)
+					}
+				case "neg-decline":
+					sess := c.Session(spiffes[o.Agent])
+					checkErr(t, sess.Decline(negID(o)), o.ExpectErr)
 				case "open":
 					checkErr(t, c.Open(auctionOf(o), o.Capability), o.ExpectErr)
 				case "commit":

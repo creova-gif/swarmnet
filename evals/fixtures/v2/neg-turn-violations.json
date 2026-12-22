@@ -1,0 +1,16 @@
+{
+  "id": "neg-turn-violations",
+  "note": "Turn enforcement: the responder cannot open the bidding, an outsider cannot inject or accept, an early accept fails, skipped round numbers are rejected, and an offer's author cannot accept their own proposal.",
+  "agents": [{"cost": 5}, {"cost": 7}, {"cost": 9}],
+  "ops": [
+    {"op": "neg-open", "agent": 0, "counter": 1, "capability": "bid"},
+    {"op": "neg-offer", "agent": 1, "round": 0, "price": 90, "expect_error": "ErrNotYourTurn"},
+    {"op": "neg-offer", "agent": 2, "round": 0, "price": 90, "expect_error": "ErrNotYourTurn"},
+    {"op": "neg-accept", "agent": 2, "expect_error": "ErrNotParty"},
+    {"op": "neg-accept", "agent": 0, "expect_error": "ErrNoStandingOffer"},
+    {"op": "neg-offer", "agent": 0, "round": 0, "price": 100},
+    {"op": "neg-offer", "agent": 1, "round": 7, "price": 85, "expect_error": "ErrNotYourTurn"},
+    {"op": "neg-accept", "agent": 0, "expect_error": "ErrNotYourTurn"},
+    {"op": "neg-accept", "agent": 1, "expect": {"agreement_price": 100}}
+  ]
+}

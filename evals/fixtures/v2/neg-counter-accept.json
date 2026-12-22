@@ -1,0 +1,11 @@
+{
+  "id": "neg-counter-accept",
+  "note": "Initiator opens, parties alternate signed offers, and the initiator accepts the responder's standing counter-offer.",
+  "agents": [{"cost": 5}, {"cost": 7}],
+  "ops": [
+    {"op": "neg-open", "agent": 0, "counter": 1, "capability": "bid"},
+    {"op": "neg-offer", "agent": 0, "round": 0, "price": 100},
+    {"op": "neg-offer", "agent": 1, "round": 1, "price": 85, "terms": "net-30"},
+    {"op": "neg-accept", "agent": 0, "expect": {"agreement_price": 85}}
+  ]
+}

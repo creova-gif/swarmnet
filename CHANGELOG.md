@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- Bilateral negotiation (ADR 0007): `a2a.Offer`/`a2a.Agreement` +
+  `neg-open`/`neg-offer`/`neg-accept`/`neg-decline` ops — two registered
+  agents alternate signed offers through the coordinator with enforced
+  turn alternation, signature-verified rounds, terminal
+  agreed/declined/expired states, and `WithMaxNegRounds` liveness
+  bounds; forged offers decay reputation. All transitions audit-logged
+  and replayed by `Restore` (`TestNegotiation*`,
+  `TestNegotiationOverMTLS`, `neg-*` evals v2 fixtures)
+- `Status().Negotiations` + console Negotiations panel — parties, state,
+  rounds, standing/agreed price
+- `agent -op neg-open -neg … -counter …` / `neg-offer -round … -price …`
+  / `neg-accept` / `neg-decline`
 - Admin-gated peer rotation: `grant-peer`/`revoke-peer` wire ops mutate
   the federated-peer allowlist at runtime — restricted to `WithAdmins`
   identities (`ErrNotAdmin`), audit-logged as `peer-grant`/`peer-revoke`,

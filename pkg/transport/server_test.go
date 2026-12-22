@@ -123,3 +123,70 @@ func TestAuctionOverMTLS(t *testing.T) {
 		t.Fatalf("result = %+v", r.Result)
 	}
 }
+
+// Two registered agents negotiate over the wire: signed offers alternate
+// through bound sessions, an out-of-turn offer is rejected, and accept
+// returns the agreement — all identity-gated by the mTLS SVID.
+func TestNegotiationOverMTLS(t *testing.T) {
+	ca := newCA(t)
+	serverCert := svid(t, ca, "spiffe://swarmnet/coordinator", "swarmnet.test")
+
+	coord := auction.NewCoordinator(audit.New())
+	srv := NewServer(coord, ca.Pool, serverCert)
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", ServerConfig(ca.Pool, serverCert))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go srv.Serve(ln)
+	addr := ln.Addr().String()
+
+	privs := make([]ed25519.PrivateKey, 2)
+	clients := make([]*client, 2)
+	for i := range clients {
+		spiffe := fmt.Sprintf("spiffe://swarmnet/agent-%d", i)
+		clients[i] = dialServer(t, ca.Pool, svid(t, ca, spiffe, ""), addr)
+		_, priv, _ := ed25519.GenerateKey(rand.Reader)
+		privs[i] = priv
+		card := a2a.CapabilityCard{
+			AgentID:      fmt.Sprintf("agent-%d", i),
+			SPIFFEID:     spiffe,
+			Capabilities: []string{"bid"},
+		}
+		card.Sign(priv)
+		if r := clients[i].call(t, request{Op: "register", Card: &card}); !r.OK {
+			t.Fatalf("register %d: %s", i, r.Error)
+		}
+	}
+	offer := func(agent, round int, price float64) *a2a.Offer {
+		o := &a2a.Offer{
+			NegotiationID: "n1",
+			Round:         round,
+			AgentID:       fmt.Sprintf("agent-%d", agent),
+			Price:         price,
+		}
+		o.Sign(privs[agent])
+		return o
+	}
+
+	if r := clients[0].call(t, request{Op: "neg-open", Neg: "n1", Agent: "agent-1", Capability: "bid"}); !r.OK {
+		t.Fatalf("neg-open: %s", r.Error)
+	}
+	if r := clients[0].call(t, request{Op: "neg-offer", Offer: offer(0, 0, 100)}); !r.OK {
+		t.Fatalf("offer 0: %s", r.Error)
+	}
+	// Initiator can't move twice in a row.
+	if r := clients[0].call(t, request{Op: "neg-offer", Offer: offer(0, 1, 95)}); r.OK {
+		t.Fatal("out-of-turn offer accepted")
+	}
+	if r := clients[1].call(t, request{Op: "neg-offer", Offer: offer(1, 1, 90)}); !r.OK {
+		t.Fatalf("offer 1: %s", r.Error)
+	}
+	r := clients[0].call(t, request{Op: "neg-accept", Neg: "n1"})
+	if !r.OK || r.Agreement == nil {
+		t.Fatalf("neg-accept: %+v", r)
+	}
+	if r.Agreement.Price != 90 || r.Agreement.Rounds != 2 {
+		t.Fatalf("agreement = %+v", r.Agreement)
+	}
+}

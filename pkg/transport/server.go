@@ -70,15 +70,18 @@ type request struct {
 	Bid        *a2a.TaskBid        `json:"bid,omitempty"`
 	Snap       json.RawMessage     `json:"snap,omitempty"`
 	Peer       string              `json:"peer,omitempty"` // target SPIFFE (grant-peer/revoke-peer)
+	Neg        string              `json:"neg,omitempty"`  // negotiation ID
+	Offer      *a2a.Offer          `json:"offer,omitempty"`
 }
 
 type reply struct {
-	OK     bool                 `json:"ok"`
-	Error  string               `json:"error,omitempty"`
-	Result *a2a.ConsensusResult `json:"result,omitempty"`
-	Peer   string               `json:"peer,omitempty"`
-	Status *auction.Status      `json:"status,omitempty"`
-	Peers  []string             `json:"peers,omitempty"`
+	OK        bool                 `json:"ok"`
+	Error     string               `json:"error,omitempty"`
+	Result    *a2a.ConsensusResult `json:"result,omitempty"`
+	Peer      string               `json:"peer,omitempty"`
+	Status    *auction.Status      `json:"status,omitempty"`
+	Peers     []string             `json:"peers,omitempty"`
+	Agreement *a2a.Agreement       `json:"agreement,omitempty"`
 }
 
 func (s *Server) handle(raw net.Conn) {
@@ -186,6 +189,31 @@ func (s *Server) handle(raw net.Conn) {
 			enc.Encode(reply{OK: true})
 		case "revoke-peer":
 			if err := sess.RevokePeer(req.Peer); err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true})
+		case "neg-open":
+			if err := sess.OpenNegotiation(req.Neg, req.Agent, req.Capability); err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true})
+		case "neg-offer":
+			if err := sess.Offer(req.Offer); err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true})
+		case "neg-accept":
+			ag, err := sess.Accept(req.Neg)
+			if err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true, Agreement: ag})
+		case "neg-decline":
+			if err := sess.Decline(req.Neg); err != nil {
 				fail(err)
 				continue
 			}

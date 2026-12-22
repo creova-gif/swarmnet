@@ -16,6 +16,7 @@ moats:
     associated_capabilities:
       - "Signed A2A CapabilityCard/TaskBid/ConsensusResult schemas (ed25519)"
       - "Contract-Net sealed-bid Vickrey auction coordinator (commit-reveal)"
+      - "Bilateral offer/counter-offer negotiation with signed turns and terminal agreements (ADR 0007)"
       - "Byzantine-resilient quorum verifier (n-f threshold, equivocation detection)"
       - "Append-only hash-chained audit log with verification"
     implementation_status: "Working prototype: sealed-bid auction, quorum consensus, and tamper-evident audit log implemented in Go and covered by tests; requires production workload hardening"
@@ -34,7 +35,7 @@ moats:
     evaluation_methodology: "Reproducible end-to-end accuracy, latency, and failure-recovery benchmarks against manual and generic LLM baselines."
     benchmark_baseline: "Manual workflow / ungrounded frontier LLM wrapper"
     acceptance_threshold: ">=99% deterministic invariant pass rate; zero unlogged state mutations"
-    latest_verified_result: "synthetic tier: go test -race ./... green; 20-agent sim with 30% faulty agents retains 100% correct awards with quorum reached on every task; seeded benchmark (seed=42, 20 agents, 100 tasks): dispatch 1.7ms (<15ms gate), 61.5% cost savings vs static round-robin, 23.9% vs modeled LLM-wrapper baseline, 100% vs 40% award accuracy; edge-case fixture suite green; audit chain verification green (2026-12-12)"
+    latest_verified_result: "synthetic tier: go test -race ./... green; 20-agent sim with 30% faulty agents retains 100% correct awards with quorum reached on every task; seeded benchmark (seed=42, 20 agents, 100 tasks): dispatch 1.7ms (<15ms gate), 61.5% cost savings vs static round-robin, 23.9% vs modeled LLM-wrapper baseline, 100% vs 40% award accuracy; edge-case fixture suite green; audit chain verification green (2026-12-12); bilateral negotiation verified over mTLS — signed turn alternation, out-of-turn/forged offers rejected, agreements rebuilt from audit replay (2026-12-22)"
     evidence_references:
       - "pkg/sim/swarm_test.go"
       - "pkg/auction/coordinator_test.go"

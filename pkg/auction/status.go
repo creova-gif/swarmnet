@@ -46,12 +46,27 @@ type FederationInfo struct {
 	RepMerges int        `json:"rep_merges"`
 }
 
+// NegotiationInfo is one bilateral negotiation as seen by the
+// coordinator: parties, lifecycle state, rounds, the standing offer's
+// price (if any), and the agreement once reached.
+type NegotiationInfo struct {
+	ID         string         `json:"id"`
+	Initiator  string         `json:"initiator"`
+	Responder  string         `json:"responder"`
+	Capability string         `json:"capability,omitempty"`
+	State      string         `json:"state"` // open|agreed|declined|expired
+	Rounds     int            `json:"rounds"`
+	Standing   *float64       `json:"standing_price,omitempty"`
+	Agreement  *a2a.Agreement `json:"agreement,omitempty"`
+}
+
 // Status is a point-in-time snapshot of coordinator state.
 type Status struct {
-	Agents     []AgentInfo    `json:"agents"`
-	Auctions   []AuctionInfo  `json:"auctions"`
-	Federation FederationInfo `json:"federation"`
-	Events     int            `json:"events"`
+	Agents       []AgentInfo       `json:"agents"`
+	Auctions     []AuctionInfo     `json:"auctions"`
+	Negotiations []NegotiationInfo `json:"negotiations"`
+	Federation   FederationInfo    `json:"federation"`
+	Events       int               `json:"events"`
 }
 
 // Status returns a consistent snapshot for ops surfaces (wire `status` op,
@@ -79,6 +94,25 @@ func (c *Coordinator) Status() Status {
 			Result:     c.results[id],
 		})
 	}
+	for id, n := range c.negotiations {
+		info := NegotiationInfo{
+			ID:         id,
+			Initiator:  n.initiator,
+			Responder:  n.responder,
+			Capability: n.capability,
+			State:      n.state.String(),
+			Rounds:     n.offers,
+			Agreement:  n.agreement,
+		}
+		if n.standing != nil {
+			p := n.standing.Price
+			info.Standing = &p
+		}
+		st.Negotiations = append(st.Negotiations, info)
+	}
+	sort.Slice(st.Negotiations, func(i, j int) bool {
+		return st.Negotiations[i].ID < st.Negotiations[j].ID
+	})
 	st.Federation.RepMerges = c.repMerges
 	for id := range c.relayPeers {
 		st.Federation.Peers = append(st.Federation.Peers, PeerInfo{
@@ -160,6 +194,62 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 			c.results[parts[0]] = &a2a.ConsensusResult{
 				AuctionID: parts[0], WinnerID: parts[1],
 				ClearingPrice: clearing, TotalBids: total,
+			}
+		case "neg-open":
+			// Payload: neg|initiator|responder|capability — mirror
+			// OpenNegotiation's reopen semantics.
+			parts := strings.SplitN(string(ev.Payload), "|", 4)
+			if len(parts) != 4 {
+				continue
+			}
+			ic, ok1 := c.cards[parts[1]]
+			rc, ok2 := c.cards[parts[2]]
+			if !ok1 || !ok2 {
+				continue
+			}
+			c.negotiations[parts[0]] = &negotiation{
+				id: parts[0], initiator: parts[1], responder: parts[2],
+				peers: [2]string{ic.SPIFFEID, rc.SPIFFEID}, capability: parts[3],
+			}
+		case "neg-offer":
+			var o a2a.Offer
+			if err := json.Unmarshal(ev.Payload, &o); err != nil {
+				continue
+			}
+			n := c.negotiations[o.NegotiationID]
+			if n == nil || n.state != negOpen {
+				continue
+			}
+			n.standing = &o
+			n.offers++
+			n.turn = 1 - n.turn
+		case "neg-accept":
+			parts := strings.Split(string(ev.Payload), "|")
+			if len(parts) != 2 {
+				continue
+			}
+			n := c.negotiations[parts[0]]
+			if n == nil || n.standing == nil {
+				continue
+			}
+			n.state = negAgreed
+			n.agreement = &a2a.Agreement{
+				NegotiationID: n.id, InitiatorID: n.initiator, ResponderID: n.responder,
+				Capability: n.capability, Price: n.standing.Price,
+				Terms: n.standing.Terms, Rounds: n.offers,
+			}
+		case "neg-decline":
+			parts := strings.Split(string(ev.Payload), "|")
+			if len(parts) != 2 {
+				continue
+			}
+			if n := c.negotiations[parts[0]]; n != nil {
+				n.state = negDeclined
+			}
+		case "neg-expire":
+			if n := c.negotiations[string(ev.Payload)]; n != nil {
+				n.state = negExpired
+				n.standing = nil
 			}
 		case "peer-grant":
 			c.relayPeers[string(ev.Payload)] = true

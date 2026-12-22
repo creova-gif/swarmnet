@@ -80,6 +80,31 @@ operation is bound to the transport-authenticated identity. See
 `docs/THREAT_MODEL.md` for the security model and `docs/adr/` for design
 decisions.
 
+## Negotiation
+
+Beyond single-shot auctions, two registered agents can negotiate
+directly — signed offers and counter-offers alternating through the
+coordinator until one side accepts or walks away (ADR 0007):
+
+```sh
+# agent-0 opens a negotiation with agent-1 over the "bid" capability
+go run ./cmd/agent -ca-cert ca.pem -ca-key ca-key.pem \
+  -spiffe spiffe://swarmnet/agent-0 -agent agent-0 -key a0.key \
+  -op neg-open -neg deal-1 -counter agent-1 -capability bid
+
+# agent-0 offers at round 0, agent-1 counters at round 1
+go run ./cmd/agent ... -op neg-offer -neg deal-1 -round 0 -price 100
+go run ./cmd/agent ... -op neg-offer -neg deal-1 -round 1 -price 85
+
+# agent-0 accepts the standing offer → signed Agreement
+go run ./cmd/agent ... -op neg-accept -neg deal-1
+```
+
+The coordinator enforces strict turn alternation and verifies every
+offer signature (forged offers decay reputation); `WithMaxNegRounds`
+bounds non-converging sessions. Every transition is audit-logged and
+survives crash recovery; `status` shows parties, rounds, and agreements.
+
 ## Federation
 
 Coordinators in different SPIFFE trust domains federate two ways:
@@ -101,8 +126,8 @@ coord := auction.NewCoordinator(log,
 
 ## Layout
 
-- `pkg/a2a` — signed CapabilityCard / TaskBid / ConsensusResult schemas
-- `pkg/auction` — commit–reveal Vickrey coordinator, sessions, throttling, reputation, status/restore
+- `pkg/a2a` — signed CapabilityCard / TaskBid / Offer / Agreement / ConsensusResult schemas
+- `pkg/auction` — commit–reveal Vickrey coordinator, bilateral negotiation, sessions, throttling, reputation, status/restore
 - `pkg/consensus` — Byzantine quorum verifier with equivocation evidence
 - `pkg/audit` — hash-chained append-only log with JSONL persistence
 - `pkg/transport` — mTLS SVID attestation + NDJSON wire server/client

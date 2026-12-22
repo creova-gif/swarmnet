@@ -89,6 +89,52 @@ func (b *TaskBid) Verify(card *CapabilityCard) bool {
 		ed25519.Verify(card.PublicKey, b.Payload(), b.Signature)
 }
 
+// Offer is one signed proposal in a bilateral negotiation. Rounds are
+// assigned by the coordinator and covered by the signature, so a replayed
+// or renumbered offer fails verification or turn checks.
+type Offer struct {
+	NegotiationID string
+	Round         int
+	AgentID       string
+	Price         float64
+	Terms         string
+	Signature     []byte
+}
+
+func (o *Offer) Payload() []byte {
+	p := append([]byte(o.NegotiationID), '|')
+	p = append(p, byte(o.Round>>8), byte(o.Round))
+	p = append(p, '|')
+	p = append(p, o.AgentID...)
+	var f [8]byte
+	binary.LittleEndian.PutUint64(f[0:8], math.Float64bits(o.Price))
+	p = append(p, f[:]...)
+	p = append(p, '|')
+	p = append(p, o.Terms...)
+	return p
+}
+
+func (o *Offer) Sign(priv ed25519.PrivateKey) {
+	o.Signature = ed25519.Sign(priv, o.Payload())
+}
+
+func (o *Offer) Verify(card *CapabilityCard) bool {
+	return len(card.PublicKey) == ed25519.PublicKeySize &&
+		ed25519.Verify(card.PublicKey, o.Payload(), o.Signature)
+}
+
+// Agreement is the terminal outcome of an accepted negotiation — the
+// standing offer, the parties, and how many rounds it took.
+type Agreement struct {
+	NegotiationID string
+	InitiatorID   string
+	ResponderID   string
+	Capability    string
+	Price         float64
+	Terms         string
+	Rounds        int
+}
+
 // ConsensusResult is the auction outcome the quorum votes on.
 type ConsensusResult struct {
 	AuctionID     string

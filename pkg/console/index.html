@@ -60,6 +60,13 @@
     <div class="empty" id="auctions-empty" hidden>no auctions</div>
   </section>
   <section>
+    <h2>Negotiations</h2>
+    <table><thead><tr>
+      <th>id</th><th>parties</th><th>state</th><th class="num">rounds</th><th class="num">price</th>
+    </tr></thead><tbody id="negs"></tbody></table>
+    <div class="empty" id="negs-empty" hidden>no negotiations</div>
+  </section>
+  <section>
     <h2>Federation</h2>
     <table><thead><tr>
       <th>peer</th><th class="num">relays</th>
@@ -107,6 +114,17 @@ function render(st, evs) {
       `<td class="num">${r ? r.ClearingPrice.toFixed(2) : '—'}</td></tr>`;
   }).join('');
   $('auctions-empty').hidden = auctions.length > 0;
+
+  const negs = st.negotiations || [];
+  $('negs').innerHTML = negs.map(n => {
+    const ag = n.agreement;
+    const price = ag ? ag.Price : (n.standing_price != null ? n.standing_price : null);
+    const tag = n.state === 'agreed' ? 'result' : (n.state === 'open' ? '' : 'penalty');
+    return `<tr><td>${esc(n.id)}</td><td>${esc(n.initiator)} ↔ ${esc(n.responder)}</td>` +
+      `<td><span class="tag ${tag}">${esc(n.state)}</span></td>` +
+      `<td class="num">${n.rounds}</td><td class="num">${price != null ? price.toFixed(2) : '—'}</td></tr>`;
+  }).join('');
+  $('negs-empty').hidden = negs.length > 0;
 
   const fed = st.federation || {};
   const peers = fed.peers || [];

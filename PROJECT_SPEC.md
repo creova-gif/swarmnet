@@ -4,7 +4,7 @@
 - **Roadmap:** [00 - Sorvex Labs](https://docs.google.com/document/d/1mg1C239N5HJAvd8HAl2oJxnJRkkxJv0Fdq8p9hslbyA/edit?usp=drivesdk&ouid=110227624285917376281)
 
 ## Goal
-A2A capability discovery, Contract-Net sealed-bid task auctions, and Byzantine-resilient consensus for heterogeneous agents.
+A2A capability discovery, Contract-Net sealed-bid task auctions, bilateral offer/counter-offer negotiation, and Byzantine-resilient consensus for heterogeneous agents — the substrate for agents negotiating with agents.
 
 ## Day 1–5 Quickstart — done 2026-12-12, see TASKS.md
 - [x] Define typed A2A CapabilityCard, TaskBid, and ConsensusResult schemas — `pkg/a2a`

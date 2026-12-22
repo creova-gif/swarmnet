@@ -1,0 +1,14 @@
+{
+  "id": "neg-decline-reopen",
+  "note": "Decline is terminal for the session; re-opening starts a fresh negotiation that reaches agreement.",
+  "agents": [{"cost": 5}, {"cost": 7}],
+  "ops": [
+    {"op": "neg-open", "agent": 0, "counter": 1, "capability": "bid"},
+    {"op": "neg-offer", "agent": 0, "round": 0, "price": 100},
+    {"op": "neg-decline", "agent": 1},
+    {"op": "neg-accept", "agent": 1, "expect_error": "ErrNegNotOpen"},
+    {"op": "neg-open", "agent": 0, "counter": 1, "capability": "bid"},
+    {"op": "neg-offer", "agent": 0, "round": 0, "price": 60},
+    {"op": "neg-accept", "agent": 1, "expect": {"agreement_price": 60}}
+  ]
+}

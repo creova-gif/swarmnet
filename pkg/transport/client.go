@@ -129,6 +129,35 @@ func (c *Client) RevokePeer(spiffeID string) error {
 	return err
 }
 
+// OpenNegotiation declares a bilateral negotiation between the caller's
+// registered agent and the named counterparty over a capability.
+func (c *Client) OpenNegotiation(id, responderAgentID, capability string) error {
+	_, err := c.call(request{Op: "neg-open", Neg: id, Agent: responderAgentID, Capability: capability})
+	return err
+}
+
+// Offer extends a negotiation with a signed offer — valid on the caller's
+// turn only; the coordinator enforces round numbering and alternation.
+func (c *Client) Offer(o *a2a.Offer) error {
+	_, err := c.call(request{Op: "neg-offer", Offer: o})
+	return err
+}
+
+// Accept settles a negotiation on the standing offer.
+func (c *Client) Accept(id string) (*a2a.Agreement, error) {
+	r, err := c.call(request{Op: "neg-accept", Neg: id})
+	if err != nil {
+		return nil, err
+	}
+	return r.Agreement, nil
+}
+
+// Decline walks away from a negotiation with no agreement.
+func (c *Client) Decline(id string) error {
+	_, err := c.call(request{Op: "neg-decline", Neg: id})
+	return err
+}
+
 // Status fetches a coordinator state snapshot (agents, auctions, results).
 func (c *Client) Status() (*auction.Status, error) {
 	r, err := c.call(request{Op: "status"})

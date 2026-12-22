@@ -17,6 +17,10 @@
     "foreign-domain.json",
     "bid-cap.json",
     "open-cap.json",
-    "unregistered-reveal.json"
+    "unregistered-reveal.json",
+    "neg-counter-accept.json",
+    "neg-turn-violations.json",
+    "neg-decline-reopen.json",
+    "neg-round-cap.json"
   ]
 }

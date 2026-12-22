@@ -36,6 +36,9 @@ append-only audit log. Covers `pkg/` (core) and `ee/` (governance boundary).
 | Endpoint at an advertised address impersonates a peer coordinator | Spoofing | TB2 | `DialExpect` pins the dialed SVID URI SAN to the expected peer SPIFFE ID | `TestPeerDiscoveryOverMTLS` |
 | Hostile peer inflates the discovered set into a dial storm | DoS | TB2 | `PeerSet` dedup + `MaxPeerSet` cap; discovered peers never gain inbound authorization | `TestPeerSetCap` |
 | Non-admin identity rotates the federated-peer allowlist | Elevation | TB2 | `grant-peer`/`revoke-peer` bound to the `WithAdmins` allowlist (`ErrNotAdmin`); transitions audit-logged as `peer-grant`/`peer-revoke` | `TestPeerRotation`, `TestPeerRotationOverMTLS` |
+| Non-party or out-of-turn identity injects/accepts a negotiation offer | Elevation | TB1 | `neg-*` ops bound to the two parties' mTLS identities; strict turn alternation (`ErrNotParty`, `ErrNotYourTurn`) | `TestNegotiationTurns`, `TestNegotiationOverMTLS` |
+| Forged or renumbered negotiation offer | Tampering | TB1 | Offer signature covers coordinator-assigned round; verify against registered card (`ErrBadOfferSig` + reputation penalty) | `TestNegotiationBadSig`, `neg-turn-violations` fixture |
+| Non-converging negotiation burns coordinator resources | DoS | TB1 | `WithMaxNegRounds` cap expires the session; offers count against the per-identity op rate limit | `TestNegotiationExpiry`, `neg-round-cap` fixture |
 | Ops/console endpoints leak coordinator state | Info disclosure | ops | Read-only, unauthenticated by design — operator MUST bind to localhost or front with an auth proxy; no write ops exposed | `TestConsoleEndpoints` |
 
 ## Coverage Status
@@ -109,6 +112,11 @@ Implemented and verified:
 - Relay observability — `Status().Federation` reports authorized peers,
   per-peer admitted relay counts, and reputation merges ingested;
   counters replay from the audit log (`TestFederationStatus`)
+- Bilateral negotiation — signed offer/counter-offer sessions between two
+  registered agents with enforced turn alternation, terminal
+  agree/decline/expire states, and audit-replay reconstruction (ADR 0007);
+  covered by `TestNegotiation*`, `TestNegotiationOverMTLS`, and the
+  `neg-*` evals v2 fixtures
 
 Queued (tracked in `TASKS.md`, required before M4):
 

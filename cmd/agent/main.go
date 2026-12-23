@@ -28,13 +28,14 @@ func main() {
 	agent := flag.String("agent", "", "agent ID (required)")
 	capability := flag.String("capability", "bid", "advertised capability")
 	keyFile := flag.String("key", "", "agent signing key PEM; generated+persisted on first use (required for bid after register)")
-	op := flag.String("op", "register", "register|open|bid|settle|status|grant-peer|revoke-peer|neg-open|neg-offer|neg-accept|neg-decline")
+	op := flag.String("op", "register", "register|open|cancel|bid|settle|status|grant-peer|revoke-peer|neg-open|neg-offer|neg-accept|neg-decline|neg-out|neg-pull")
 	peerID := flag.String("peer", "", "peer coordinator SPIFFE ID (grant-peer/revoke-peer)")
 	auction := flag.String("auction", "task-1", "auction ID")
 	price := flag.Float64("price", 10, "bid price")
 	neg := flag.String("neg", "neg-1", "negotiation ID (neg-* ops)")
 	counter := flag.String("counter", "", "counterparty agent ID (neg-open)")
 	terms := flag.String("terms", "", "offer terms, free-form (neg-offer)")
+	host := flag.String("host", "", "hosting coordinator SPIFFE ID (neg-out/neg-pull)")
 	round := flag.Int("round", 0, "offer round, coordinator-assigned sequence (neg-offer)")
 	flag.Parse()
 	if *spiffe == "" || *agent == "" {
@@ -157,6 +158,26 @@ func main() {
 			log.Fatal(err)
 		}
 		out["neg"] = *neg
+	case "neg-out":
+		o := &a2a.Offer{
+			NegotiationID: *neg,
+			Round:         *round,
+			AgentID:       *agent,
+			Price:         *price,
+			Terms:         *terms,
+		}
+		o.Sign(priv)
+		if err := cl.OutboundOffer(*host, o); err != nil {
+			log.Fatal(err)
+		}
+		out["neg"] = *neg
+		out["host"] = *host
+	case "neg-pull":
+		info, err := cl.PullNegotiation(*host, *neg)
+		if err != nil {
+			log.Fatal(err)
+		}
+		out["negotiation"] = info
 	default:
 		log.Fatalf("unknown op %q", *op)
 	}

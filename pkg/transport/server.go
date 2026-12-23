@@ -29,6 +29,14 @@ type Server struct {
 	// passed mTLS-authenticated — implementations must authorize the
 	// caller (peer lists are coordinator-to-coordinator information).
 	PeersHandler func(peer string) ([]string, error)
+	// NegOutHandler, when set, forwards a locally verified negotiation
+	// offer to the coordinator hosting it (host SPIFFE). Nil → neg-out
+	// is unsupported.
+	NegOutHandler func(host string, e auction.NegOfferEntry) error
+	// NegPullHandler, when set, fetches one negotiation's public state
+	// from the hosting coordinator (host SPIFFE). Nil → neg-pull is
+	// unsupported.
+	NegPullHandler func(host, neg string) (*auction.NegotiationInfo, error)
 }
 
 // NewServer returns a Server requiring client SVIDs rooted in ca.
@@ -73,16 +81,18 @@ type request struct {
 	Neg        string                 `json:"neg,omitempty"`  // negotiation ID
 	Offer      *a2a.Offer             `json:"offer,omitempty"`
 	NegEntry   *auction.NegOfferEntry `json:"negentry,omitempty"` // neg-relay
+	Host       string                 `json:"host,omitempty"`     // hosting coordinator SPIFFE (neg-out/neg-pull)
 }
 
 type reply struct {
-	OK        bool                 `json:"ok"`
-	Error     string               `json:"error,omitempty"`
-	Result    *a2a.ConsensusResult `json:"result,omitempty"`
-	Peer      string               `json:"peer,omitempty"`
-	Status    *auction.Status      `json:"status,omitempty"`
-	Peers     []string             `json:"peers,omitempty"`
-	Agreement *a2a.Agreement       `json:"agreement,omitempty"`
+	OK        bool                     `json:"ok"`
+	Error     string                   `json:"error,omitempty"`
+	Result    *a2a.ConsensusResult     `json:"result,omitempty"`
+	Peer      string                   `json:"peer,omitempty"`
+	Status    *auction.Status          `json:"status,omitempty"`
+	Peers     []string                 `json:"peers,omitempty"`
+	Agreement *a2a.Agreement           `json:"agreement,omitempty"`
+	NegInfo   *auction.NegotiationInfo `json:"neginfo,omitempty"` // neg-pull
 }
 
 func (s *Server) handle(raw net.Conn) {
@@ -219,6 +229,36 @@ func (s *Server) handle(raw net.Conn) {
 				continue
 			}
 			enc.Encode(reply{OK: true})
+		case "neg-out":
+			if s.NegOutHandler == nil {
+				fail(errors.New("neg-out unsupported"))
+				continue
+			}
+			e, err := sess.OutboundOffer(req.Host, req.Offer)
+			if err != nil {
+				fail(err)
+				continue
+			}
+			if err := s.NegOutHandler(req.Host, e); err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true})
+		case "neg-pull":
+			if s.NegPullHandler == nil {
+				fail(errors.New("neg-pull unsupported"))
+				continue
+			}
+			info, err := s.NegPullHandler(req.Host, req.Neg)
+			if err != nil {
+				fail(err)
+				continue
+			}
+			if info == nil || (info.Peers[0] != peer && info.Peers[1] != peer) {
+				fail(auction.ErrNotParty)
+				continue
+			}
+			enc.Encode(reply{OK: true, NegInfo: info})
 		case "neg-relay":
 			if req.NegEntry == nil {
 				fail(auction.ErrBadCard)

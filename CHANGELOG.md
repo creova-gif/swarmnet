@@ -33,6 +33,14 @@
   trust boundary negotiate without dialing the host
   (`TestPendingResponder`, `TestNegRelayOffer`,
   `TestFederatedNegRelayOverMTLS`)
+- Negotiation courier ops: `neg-out` lodges a locally verified signed
+  offer at the home coordinator for forwarding to the host (`PeerSet`
+  resolution + `DialExpect` pinning via `Server.NegOutHandler`);
+  `neg-pull` proxies remote negotiation state back, returned only to
+  the negotiation's own parties (`TestFederatedNegCourierOverMTLS` —
+  responder negotiates end-to-end without dialing the host);
+  `Client.OutboundOffer`/`PullNegotiation`, `agent -op neg-out|neg-pull
+  -host spiffe://…`; `PeerSet.AddrOf`
 - Auction cancel (ADR 0009): `cancel` wire op + `Client.Cancel` +
   `agent -op cancel` retires an open auction without settlement —
   the only retirement path for no-bid auctions, which `Close` rejects

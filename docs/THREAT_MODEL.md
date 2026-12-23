@@ -42,6 +42,8 @@ append-only audit log. Covers `pkg/` (core) and `ee/` (governance boundary).
 | Peer injects a negotiation offer for an agent outside its trust domain | Spoofing | TB2 | `neg-relay` re-checks `trustDomainOf(card) == trustDomainOf(peer)`, card↔offer binding, and that the carried SPIFFE ID is the party on move | `TestNegRelayOffer`, `TestFederatedNegRelayOverMTLS` |
 | Wrong agent hijacks a pending responder seat | Elevation | TB1 | `neg-open` pins `peers[1]` to the declared SPIFFE ID; the responder binds only via a card carrying that exact identity | `TestPendingResponder`, `neg-pending-responder` fixture |
 | No-bid auctions permanently exhaust the open cap | DoS | TB1 | `cancel` retires open auctions without settlement — opener/admin gated, audit-logged (`ErrAuctionClosed` on settled) | `TestCancelAuction`, `cancel-empty-auction` fixture |
+| Agent snoops a remote negotiation's standing price via home-coord proxy | Info disclosure | TB2 | `neg-pull` returns the `NegotiationInfo` only to session identities in the negotiation's `peers` pair (`ErrNotParty`); host resolved from `PeerSet` + `DialExpect` | `TestFederatedNegCourierOverMTLS` |
+| Agent lodges a forged offer for remote forwarding | Tampering | TB1 | `neg-out` verifies the signature against the locally registered card before forwarding (`ErrBadOfferSig` + reputation penalty); host re-verifies at `neg-relay` | `TestOutboundOffer` |
 | Ops/console endpoints leak coordinator state | Info disclosure | ops | Read-only, unauthenticated by design — operator MUST bind to localhost or front with an auth proxy; no write ops exposed | `TestConsoleEndpoints` |
 
 ## Coverage Status
@@ -124,6 +126,10 @@ Implemented and verified:
   pairs under the same trust-domain rule as bid relay (ADR 0008);
   covered by `TestPendingResponder`, `TestNegRelayOffer`, and
   `TestFederatedNegRelayOverMTLS`
+- Negotiation courier — `neg-out` forwards locally verified signed
+  offers to remote hosts (`DialExpect`-pinned peer resolution);
+  `neg-pull` proxies remote state back to negotiation parties only;
+  covered by `TestOutboundOffer` and `TestFederatedNegCourierOverMTLS`
 - Bilateral negotiation — signed offer/counter-offer sessions between two
   registered agents with enforced turn alternation, terminal
   agree/decline/expire states, and audit-replay reconstruction (ADR 0007);

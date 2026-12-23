@@ -160,6 +160,25 @@ func (c *Client) RelayOffer(e auction.NegOfferEntry) error {
 	return err
 }
 
+// OutboundOffer lodges a signed offer at this (home) coordinator for
+// forwarding to the negotiation hosted by the coordinator identified by
+// host SPIFFE. The offer is signature-verified locally before relay.
+func (c *Client) OutboundOffer(host string, o *a2a.Offer) error {
+	_, err := c.call(request{Op: "neg-out", Host: host, Offer: o})
+	return err
+}
+
+// PullNegotiation fetches a negotiation's public state from the hosting
+// coordinator through this (home) coordinator's peer connection. Only a
+// party to the negotiation may pull it (ErrNotParty otherwise).
+func (c *Client) PullNegotiation(host, neg string) (*auction.NegotiationInfo, error) {
+	r, err := c.call(request{Op: "neg-pull", Host: host, Neg: neg})
+	if err != nil {
+		return nil, err
+	}
+	return r.NegInfo, nil
+}
+
 // Decline walks away from a negotiation with no agreement.
 func (c *Client) Decline(id string) error {
 	_, err := c.call(request{Op: "neg-decline", Neg: id})

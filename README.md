@@ -108,8 +108,10 @@ survives crash recovery; `status` shows parties, rounds, and agreements.
 Negotiation also reaches across trust domains: `neg-open` accepts a
 bare `spiffe://` counterparty (a pending responder that binds on its
 first offer), and an authorized peer coordinator can relay the
-responder's card + signed offers in via `neg-relay` — cross-org agents
-negotiate without ever dialing the host coordinator (ADR 0008).
+responder's card + signed offers in via `neg-relay`. With `neg-out`
+and `neg-pull`, a cross-org agent negotiates entirely through its home
+coordinator — it lodges signed offers for forwarding and reads remote
+negotiation state back, party-gated — never dialing the host (ADR 0008).
 
 ## Federation
 

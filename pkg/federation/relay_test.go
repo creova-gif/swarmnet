@@ -4,6 +4,8 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
+	"fmt"
+	"net"
 	"testing"
 
 	"github.com/creova-gif/swarmnet/pkg/a2a"
@@ -197,5 +199,156 @@ func TestFederatedNegRelayOverMTLS(t *testing.T) {
 	stranger := dial("spiffe://org-a/stranger")
 	if err := RelayOffer(stranger, cardB, o1); err == nil {
 		t.Fatal("relay offer from unauthorized identity accepted")
+	}
+}
+
+// Full courier round-trip over real mTLS: agent-b0 negotiates on host A
+// without ever dialing it — it lodges signed offers at home coord B
+// (neg-out → neg-relay) and reads negotiation state through B's pull
+// proxy (neg-pull), gated to actual parties.
+func TestFederatedNegCourierOverMTLS(t *testing.T) {
+	ca, err := transport.NewDevCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	certOf := func(spiffe, dns string) tls.Certificate {
+		names := []string{}
+		if dns != "" {
+			names = append(names, dns)
+		}
+		c, err := ca.Issue(spiffe, names...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	serve := func(coord *auction.Coordinator, spiffe string) (*transport.Server, net.Listener) {
+		srv := transport.NewServer(coord, ca.Pool, certOf(spiffe, "swarmnet.test"))
+		ln, err := tls.Listen("tcp", "127.0.0.1:0", srv.Config())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ln.Close() })
+		go srv.Serve(ln)
+		return srv, ln
+	}
+	clientTLS := func(cert tls.Certificate) *tls.Config {
+		return transport.ClientConfig(ca.Pool, cert, "swarmnet.test")
+	}
+
+	// Host A: accepts relayed offers from coord B.
+	coordA := auction.NewCoordinator(audit.New(),
+		auction.WithFederatedPeers("spiffe://org-b/coord-b"))
+	_, lnA := serve(coordA, "spiffe://org-a/coord-a")
+	addrA := lnA.Addr().String()
+
+	// Home B: peerSet points at A; daemon-style courier handlers.
+	coordB := auction.NewCoordinator(audit.New(),
+		auction.WithFederatedPeers("spiffe://org-a/coord-a"))
+	srvB, lnB := serve(coordB, "spiffe://org-b/coord-b")
+	setB := NewPeerSet("spiffe://org-b/coord-b")
+	setB.Add("spiffe://org-a/coord-a@" + addrA)
+	coordCertB := certOf("spiffe://org-b/coord-b", "")
+	srvB.NegOutHandler = func(host string, e auction.NegOfferEntry) error {
+		addr, ok := setB.AddrOf(host)
+		if !ok {
+			return fmt.Errorf("unknown host %s", host)
+		}
+		cli, err := transport.DialExpect(addr, host, clientTLS(coordCertB))
+		if err != nil {
+			return err
+		}
+		defer cli.CloseConn()
+		return cli.RelayOffer(e)
+	}
+	srvB.NegPullHandler = func(host, neg string) (*auction.NegotiationInfo, error) {
+		addr, ok := setB.AddrOf(host)
+		if !ok {
+			return nil, fmt.Errorf("unknown host %s", host)
+		}
+		cli, err := transport.DialExpect(addr, host, clientTLS(coordCertB))
+		if err != nil {
+			return nil, err
+		}
+		defer cli.CloseConn()
+		st, err := cli.Status()
+		if err != nil {
+			return nil, err
+		}
+		for i := range st.Negotiations {
+			if st.Negotiations[i].ID == neg {
+				return &st.Negotiations[i], nil
+			}
+		}
+		return nil, auction.ErrNegNotOpen
+	}
+
+	dialTo := func(addr, spiffe string) *transport.Client {
+		cl, err := transport.Dial(addr, clientTLS(certOf(spiffe, "")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { cl.CloseConn() })
+		return cl
+	}
+
+	// Initiator on A opens toward the pending org-b responder.
+	_, privA, _ := ed25519.GenerateKey(rand.Reader)
+	cardA := a2a.CapabilityCard{AgentID: "agent-a0", SPIFFEID: "spiffe://org-a/agent-a0", Capabilities: []string{"bid"}}
+	cardA.Sign(privA)
+	agentA := dialTo(addrA, "spiffe://org-a/agent-a0")
+	if _, err := agentA.Register(cardA); err != nil {
+		t.Fatal(err)
+	}
+	if err := agentA.OpenNegotiation("neg-c", "spiffe://org-b/agent-b0", "bid"); err != nil {
+		t.Fatal(err)
+	}
+	o0 := &a2a.Offer{NegotiationID: "neg-c", Round: 0, AgentID: "agent-a0", Price: 100}
+	o0.Sign(privA)
+	if err := agentA.Offer(o0); err != nil {
+		t.Fatal(err)
+	}
+
+	// Responder registers only at B, pulls the standing offer, counters.
+	_, privB, _ := ed25519.GenerateKey(rand.Reader)
+	cardB := a2a.CapabilityCard{AgentID: "agent-b0", SPIFFEID: "spiffe://org-b/agent-b0", Capabilities: []string{"bid"}}
+	cardB.Sign(privB)
+	sessB := coordB.Session("spiffe://org-b/agent-b0")
+	if err := sessB.Register(cardB); err != nil {
+		t.Fatal(err)
+	}
+	agentB := dialTo(lnB.Addr().String(), "spiffe://org-b/agent-b0")
+	info, err := agentB.PullNegotiation("spiffe://org-a/coord-a", "neg-c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.State != "open" || info.Standing == nil || *info.Standing != 100 {
+		t.Fatalf("pulled state = %+v", info)
+	}
+	o1 := &a2a.Offer{NegotiationID: "neg-c", Round: 1, AgentID: "agent-b0", Price: 85}
+	o1.Sign(privB)
+	if err := agentB.OutboundOffer("spiffe://org-a/coord-a", o1); err != nil {
+		t.Fatal(err)
+	}
+
+	// A non-party agent at B cannot pull the negotiation.
+	_, privS, _ := ed25519.GenerateKey(rand.Reader)
+	cardS := a2a.CapabilityCard{AgentID: "agent-s", SPIFFEID: "spiffe://org-b/agent-s", Capabilities: []string{"bid"}}
+	cardS.Sign(privS)
+	sessS := coordB.Session("spiffe://org-b/agent-s")
+	if err := sessS.Register(cardS); err != nil {
+		t.Fatal(err)
+	}
+	stranger := dialTo(lnB.Addr().String(), "spiffe://org-b/agent-s")
+	if _, err := stranger.PullNegotiation("spiffe://org-a/coord-a", "neg-c"); err == nil {
+		t.Fatal("non-party pull accepted")
+	}
+
+	ag, err := agentA.Accept("neg-c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ag.ResponderID != "agent-b0" || ag.Price != 85 {
+		t.Fatalf("agreement = %+v", ag)
 	}
 }

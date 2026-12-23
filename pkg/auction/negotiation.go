@@ -252,6 +252,37 @@ func (s *BoundSession) Decline(id string) error {
 	return s.c.decline(s.peer, id)
 }
 
+// OutboundOffer validates an offer this session's agent wants forwarded
+// to a negotiation hosted by another coordinator (host SPIFFE). The home
+// coordinator verifies the signature against the registered card — the
+// same identity binding as a direct offer — and returns the entry for
+// the transport layer to relay. The local coordinator records no
+// negotiation state; the audit event (`neg-out`) is trace evidence only
+// and replays as a no-op.
+func (s *BoundSession) OutboundOffer(host string, o *a2a.Offer) (NegOfferEntry, error) {
+	s.c.mu.Lock()
+	defer s.c.mu.Unlock()
+	agent, ok := s.c.spiffes[s.peer]
+	if !ok {
+		return NegOfferEntry{}, ErrUnregistered
+	}
+	card := s.c.cards[agent]
+	if o == nil || o.AgentID != agent || !o.Verify(&card) {
+		if o != nil && o.AgentID == agent {
+			s.c.penalize(agent)
+		}
+		return NegOfferEntry{}, ErrBadOfferSig
+	}
+	if !a2a.ValidSPIFFE(host) {
+		return NegOfferEntry{}, ErrBadSPIFFE
+	}
+	if err := s.c.gate(agent); err != nil {
+		return NegOfferEntry{}, err
+	}
+	s.c.Log.Append("neg-out", []byte(fmt.Sprintf("%s|%s|%s|%s", s.peer, host, o.NegotiationID, o.AgentID)))
+	return NegOfferEntry{Card: card, Offer: o}, nil
+}
+
 // NegOfferEntry carries a responder's signed offer plus its capability
 // card between coordinators — the negotiation analogue of RelayEntry.
 // The host re-verifies the card, the card↔offer binding, and the offer

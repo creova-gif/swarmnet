@@ -76,6 +76,14 @@ func (s *PeerSet) List() []string {
 	return out
 }
 
+// AddrOf resolves a peer coordinator SPIFFE ID to its dial address.
+func (s *PeerSet) AddrOf(spiffeID string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	addr, ok := s.peers[spiffeID]
+	return addr, ok
+}
+
 // PeerListHandler returns a transport.Server.PeersHandler that serves the
 // advertised peer set only to identities authorized as federated peers —
 // the same allowlist that gates the relay op. Network topology is shared

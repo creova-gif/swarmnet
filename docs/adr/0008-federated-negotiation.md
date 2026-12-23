@@ -60,11 +60,18 @@ relay for `Status().Federation` observability and is replayed by
   offers. `TestFederatedNegRelayOverMTLS` proves it end-to-end.
 - The pending-responder mechanism also covers "open toward an agent
   that registers later" purely in-domain.
-- Out of scope (follow-up): responder-side convenience — an agent
-  lodging an outbound offer at its home coordinator for forwarding, and
-  propagating the standing offer back so a non-dialing responder can
-  read the negotiation state. Today the courier path is operator-driven
-  (`federation.RelayOffer`), mirroring how `RelayAuction` works.
+- Responder-side courier shipped as a follow-up in the same release:
+  `neg-out` lets a locally registered agent lodge a signed offer at its
+  home coordinator — the home coordinator verifies the signature
+  against the registered card (same binding as `neg-offer`), then the
+  daemon's `NegOutHandler` forwards the `NegOfferEntry` to the host via
+  `neg-relay` (host resolved from `PeerSet`, SVID pinned by
+  `DialExpect`). `neg-pull` proxies the hosting coordinator's `status`
+  back through the home coordinator, returning the one `NegotiationInfo`
+  — and only to a session identity that appears in the negotiation's
+  `peers` pair, so remote negotiation state is never disclosed to
+  non-parties. `TestFederatedNegCourierOverMTLS` proves the full
+  round-trip: the responder never dials the host.
 
 ## Alternatives
 

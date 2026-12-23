@@ -312,3 +312,43 @@ func TestNegRelayOffer(t *testing.T) {
 		t.Fatalf("want ErrNotPeer, got %v", err)
 	}
 }
+
+// OutboundOffer validates an offer destined for a remote negotiation: the
+// session's registered agent must author it, the signature must verify,
+// and the returned entry carries the card so the remote host can admit it.
+func TestOutboundOffer(t *testing.T) {
+	c := NewCoordinator(audit.New())
+	privs, agents := registerFleet(t, c, 2)
+	sa := c.Session("spiffe://swarmnet/a0")
+	sb := c.Session("spiffe://swarmnet/a1")
+
+	o := offerFor(t, "n-remote", agents[0], 0, 100, privs[0])
+	e, err := sa.OutboundOffer("spiffe://org-b/coord-b", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.Card.AgentID != agents[0] || e.Offer != o {
+		t.Fatalf("entry = %+v", e)
+	}
+	// Wrong author for the session identity.
+	o2 := offerFor(t, "n-remote", agents[1], 0, 100, privs[1])
+	if _, err := sa.OutboundOffer("spiffe://org-b/coord-b", o2); !errors.Is(err, ErrBadOfferSig) {
+		t.Fatalf("foreign offer: want ErrBadOfferSig, got %v", err)
+	}
+	// Forged signature on own card.
+	o3 := offerFor(t, "n-remote", agents[0], 0, 100, privs[0])
+	o3.Signature[0] ^= 0xff
+	if _, err := sa.OutboundOffer("spiffe://org-b/coord-b", o3); !errors.Is(err, ErrBadOfferSig) {
+		t.Fatalf("forged offer: want ErrBadOfferSig, got %v", err)
+	}
+	// Malformed host.
+	if _, err := sa.OutboundOffer("not-a-spiffe", o); !errors.Is(err, ErrBadSPIFFE) {
+		t.Fatalf("bad host: want ErrBadSPIFFE, got %v", err)
+	}
+	// Any registered identity may lodge an offer — the courier path is a
+	// service, not a privilege.
+	o4 := offerFor(t, "n-remote", agents[1], 1, 90, privs[1])
+	if _, err := sb.OutboundOffer("spiffe://org-b/coord-b", o4); err != nil {
+		t.Fatalf("responder lodge: %v", err)
+	}
+}

@@ -71,6 +71,12 @@
 - [x] Auction `cancel`: opener/admin-gated retirement of open auctions without settlement (fixes no-bid auctions leaking the open cap); `cancel` audit event replayed; `Client.Cancel`, `agent -op cancel` (ADR 0009) — `TestCancelAuction`, `TestCancelFreesOpenCap`
 - [x] 3 evals v2 fixtures: `cancel-empty-auction`, `neg-pending-responder`, `neg-open-unregistered-counterparty` — 19 v2 fixtures total
 
+## Negotiation courier (responder-side federation) — done 2026-12-23
+
+- [x] `neg-out` wire op: agent lodges a signed offer at its home coordinator for a remotely hosted negotiation — locally verified against the registered card (`BoundSession.OutboundOffer`), audit-logged as `neg-out`, forwarded by daemon `NegOutHandler` via `neg-relay` with `DialExpect` pinning (`TestOutboundOffer`)
+- [x] `neg-pull` wire op: home coordinator proxies the host's `status` for one negotiation, returned only to identities in the negotiation's `peers` pair (`ErrNotParty` otherwise) — `NegotiationInfo.Peers` added to `Status()`
+- [x] `PeerSet.AddrOf` host→addr resolution; `Client.OutboundOffer`/`PullNegotiation`; `agent -op neg-out|neg-pull -host spiffe://…`; daemon wiring reuses the existing peer set — no new flags (ADR 0008 follow-up) — `TestFederatedNegCourierOverMTLS` (responder never dials the host)
+
 ## Queued — needs decisions
 
 - [ ] Live LLM baseline execution (adapter ready; needs `OPENAI_API_KEY` + optional `SWARMNET_LLM_BASE`/`SWARMNET_LLM_MODEL`)

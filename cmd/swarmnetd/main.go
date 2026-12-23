@@ -161,6 +161,51 @@ func main() {
 	srv := transport.NewServer(coord, ca.Pool, cert)
 	srv.SnapshotHandler = federation.SnapshotHandler(coord)
 	srv.PeersHandler = federation.PeerListHandler(coord.IsPeer, peerSet)
+	// Cross-coordinator negotiation courier: local agents lodge signed
+	// offers for remotely hosted negotiations (neg-out) and pull remote
+	// negotiation state (neg-pull). The host is resolved from the
+	// discovered/configured peer set and its SVID is pinned by DialExpect.
+	srv.NegOutHandler = func(host string, e auction.NegOfferEntry) error {
+		addr, ok := peerSet.AddrOf(host)
+		if !ok {
+			return fmt.Errorf("unknown negotiation host %s", host)
+		}
+		cli, err := transport.DialExpect(addr, host, &tls.Config{
+			Certificates: []tls.Certificate{cert},
+			RootCAs:      ca.Pool,
+			ServerName:   "swarmnet.test",
+		})
+		if err != nil {
+			return err
+		}
+		defer cli.CloseConn()
+		return cli.RelayOffer(e)
+	}
+	srv.NegPullHandler = func(host, neg string) (*auction.NegotiationInfo, error) {
+		addr, ok := peerSet.AddrOf(host)
+		if !ok {
+			return nil, fmt.Errorf("unknown negotiation host %s", host)
+		}
+		cli, err := transport.DialExpect(addr, host, &tls.Config{
+			Certificates: []tls.Certificate{cert},
+			RootCAs:      ca.Pool,
+			ServerName:   "swarmnet.test",
+		})
+		if err != nil {
+			return nil, err
+		}
+		defer cli.CloseConn()
+		st, err := cli.Status()
+		if err != nil {
+			return nil, err
+		}
+		for i := range st.Negotiations {
+			if st.Negotiations[i].ID == neg {
+				return &st.Negotiations[i], nil
+			}
+		}
+		return nil, auction.ErrNegNotOpen
+	}
 
 	if len(peerSet.List()) > 0 {
 		_, coordKey, err := ed25519.GenerateKey(rand.Reader)

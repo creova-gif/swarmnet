@@ -53,6 +53,7 @@ type NegotiationInfo struct {
 	ID         string         `json:"id"`
 	Initiator  string         `json:"initiator"`
 	Responder  string         `json:"responder"`
+	Peers      [2]string      `json:"peers"` // party SPIFFE IDs [initiator, responder]
 	Capability string         `json:"capability,omitempty"`
 	State      string         `json:"state"` // open|agreed|declined|expired
 	Rounds     int            `json:"rounds"`
@@ -99,6 +100,7 @@ func (c *Coordinator) Status() Status {
 			ID:         id,
 			Initiator:  n.initiator,
 			Responder:  n.responder,
+			Peers:      n.peers,
 			Capability: n.capability,
 			State:      n.state.String(),
 			Rounds:     n.offers,

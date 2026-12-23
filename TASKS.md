@@ -81,6 +81,10 @@
 
 - [x] `pkg/sim/negotiation_test.go`: 10 buyer/seller pairs negotiate with monotone-concession strategies (buyer walks to cap, seller to cost floor) — all agreements land inside ZOPA, no-overlap pairs decline, audit chain verifies (`TestNegotiationConvergence`)
 
+## Negotiation TTL — done 2026-12-24
+
+- [x] `WithNegTTL` coordinator default + per-`neg-open` TTL override (`request.TTL`, `Client.OpenNegotiationTTL`, `agent -op neg-open -neg-ttl`): absolute deadline in the `neg-open` audit payload (5-field, 4-field legacy decodes as never), touch-expire on ops, `SweepNegotiations` + `swarmnetd -neg-ttl` 30 s sweeper, `Deadline` on `NegotiationInfo`/console, `neg-expire` audit event replayed (ADR 0010) — `TestNegotiationTTL`, `neg-ttl-expired` fixture (20 v2 fixtures)
+
 ## Queued — needs decisions
 
 - [ ] Live LLM baseline execution (adapter ready; needs `OPENAI_API_KEY` + optional `SWARMNET_LLM_BASE`/`SWARMNET_LLM_MODEL`)

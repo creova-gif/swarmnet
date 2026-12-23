@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"time"
 
 	"github.com/creova-gif/swarmnet/pkg/a2a"
 	"github.com/creova-gif/swarmnet/pkg/auction"
@@ -82,6 +83,7 @@ type request struct {
 	Offer      *a2a.Offer             `json:"offer,omitempty"`
 	NegEntry   *auction.NegOfferEntry `json:"negentry,omitempty"` // neg-relay
 	Host       string                 `json:"host,omitempty"`     // hosting coordinator SPIFFE (neg-out/neg-pull)
+	TTL        int64                  `json:"ttl,omitempty"`      // neg-open: per-negotiation TTL nanoseconds
 }
 
 type reply struct {
@@ -205,7 +207,7 @@ func (s *Server) handle(raw net.Conn) {
 			}
 			enc.Encode(reply{OK: true})
 		case "neg-open":
-			if err := sess.OpenNegotiation(req.Neg, req.Agent, req.Capability); err != nil {
+			if err := sess.OpenNegotiationTTL(req.Neg, req.Agent, req.Capability, time.Duration(req.TTL)); err != nil {
 				fail(err)
 				continue
 			}

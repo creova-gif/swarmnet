@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/creova-gif/swarmnet/pkg/a2a"
 	"github.com/creova-gif/swarmnet/pkg/auction"
@@ -33,6 +34,7 @@ type opSpec struct {
 	Agent         int          `json:"agent"`
 	Counter       int          `json:"counter"`        // counterparty agent index (neg-open)
 	CounterSPIFFE string       `json:"counter_spiffe"` // pending responder SPIFFE (neg-open)
+	TTLNanos      int64        `json:"ttl_nanos"`      // per-negotiation TTL override (neg-open)
 	Price         float64      `json:"price"`
 	Round         int          `json:"round"` // offer round (neg-offer)
 	Terms         string       `json:"terms"`
@@ -219,7 +221,7 @@ func TestEdgeCaseFixturesV2(t *testing.T) {
 					if counter == "" {
 						counter = agentID(o.Counter)
 					}
-					checkErr(t, sess.OpenNegotiation(negID(o), counter, o.Capability), o.ExpectErr)
+					checkErr(t, sess.OpenNegotiationTTL(negID(o), counter, o.Capability, time.Duration(o.TTLNanos)), o.ExpectErr)
 				case "neg-offer":
 					sess := c.Session(spiffes[o.Agent])
 					checkErr(t, sess.Offer(offerFor(o)), o.ExpectErr)

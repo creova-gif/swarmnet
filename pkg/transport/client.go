@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"time"
 
 	"github.com/creova-gif/swarmnet/pkg/a2a"
 	"github.com/creova-gif/swarmnet/pkg/auction"
@@ -126,6 +127,13 @@ func (c *Client) GrantPeer(spiffeID string) error {
 // authorization. The caller's SVID must be an authorized admin.
 func (c *Client) RevokePeer(spiffeID string) error {
 	_, err := c.call(request{Op: "revoke-peer", Peer: spiffeID})
+	return err
+}
+
+// OpenNegotiationTTL declares a bilateral negotiation with a
+// per-negotiation TTL override (0 uses the coordinator default).
+func (c *Client) OpenNegotiationTTL(id, responderAgentID, capability string, ttl time.Duration) error {
+	_, err := c.call(request{Op: "neg-open", Neg: id, Agent: responderAgentID, Capability: capability, TTL: int64(ttl)})
 	return err
 }
 

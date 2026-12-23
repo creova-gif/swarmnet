@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Negotiation time-to-live** (ADR 0010): `WithNegTTL` coordinator
+  default + per-`neg-open` override; absolute deadline recorded in the
+  audit log for deterministic replay, touch-expire on ops +
+  `swarmnetd -neg-ttl` 30 s sweeper; `Deadline` on `NegotiationInfo`/
+  console; `Client.OpenNegotiationTTL`, `agent -op neg-open -neg-ttl`;
+  `TestNegotiationTTL` + `neg-ttl-expired` fixture (20 v2 fixtures)
+
 ## [0.5.0] - 2026-12-23
 
 - Bilateral negotiation (ADR 0007): `a2a.Offer`/`a2a.Agreement` +

@@ -24,6 +24,7 @@
     "neg-round-cap.json",
     "cancel-empty-auction.json",
     "neg-pending-responder.json",
-    "neg-open-unregistered-counterparty.json"
+    "neg-open-unregistered-counterparty.json",
+    "neg-ttl-expired.json"
   ]
 }

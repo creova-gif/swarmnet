@@ -62,7 +62,7 @@
   <section>
     <h2>Negotiations</h2>
     <table><thead><tr>
-      <th>id</th><th>parties</th><th>state</th><th class="num">rounds</th><th class="num">price</th>
+      <th>id</th><th>parties</th><th>state</th><th class="num">rounds</th><th class="num">price</th><th>deadline</th>
     </tr></thead><tbody id="negs"></tbody></table>
     <div class="empty" id="negs-empty" hidden>no negotiations</div>
   </section>
@@ -122,7 +122,8 @@ function render(st, evs) {
     const tag = n.state === 'agreed' ? 'result' : (n.state === 'open' ? '' : 'penalty');
     return `<tr><td>${esc(n.id)}</td><td>${esc(n.initiator)} ↔ ${esc(n.responder)}</td>` +
       `<td><span class="tag ${tag}">${esc(n.state)}</span></td>` +
-      `<td class="num">${n.rounds}</td><td class="num">${price != null ? price.toFixed(2) : '—'}</td></tr>`;
+      `<td class="num">${n.rounds}</td><td class="num">${price != null ? price.toFixed(2) : '—'}</td>` +
+      `<td>${n.deadline ? esc(new Date(n.deadline).toLocaleTimeString()) : '—'}</td></tr>`;
   }).join('');
   $('negs-empty').hidden = negs.length > 0;
 

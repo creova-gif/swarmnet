@@ -61,7 +61,7 @@ mTLS SPIFFE ID, merge-min'd), and asks the peer for its own targets —
 gossiping newly discovered coordinators into its outbound dial set, with
 the dialed SVID pinned to the expected peer SPIFFE. Discovered peers are
 outbound targets only: inbound relay/query authorization stays
-operator-controlled via `-peers` plus `-accept-peers` (inbound-only
+operator-controlled via `-peers` plus `-accept-peers` (inbound-only; `-neg-ttl` bounds silent negotiations
 SPIFFE IDs that are never dialed). One seed edge is enough to learn the
 whole mesh; ADR 0005 covers the trust model.
 
@@ -102,8 +102,10 @@ go run ./cmd/agent ... -op neg-accept -neg deal-1
 
 The coordinator enforces strict turn alternation and verifies every
 offer signature (forged offers decay reputation); `WithMaxNegRounds`
-bounds non-converging sessions. Every transition is audit-logged and
-survives crash recovery; `status` shows parties, rounds, and agreements.
+bounds non-converging sessions and `WithNegTTL` / `neg-open -neg-ttl`
+bounds silent ones — the deadline is log-recorded so replay expires
+identically. Every transition is audit-logged and survives crash
+recovery; `status` shows parties, rounds, deadlines, and agreements.
 
 Negotiation also reaches across trust domains: `neg-open` accepts a
 bare `spiffe://` counterparty (a pending responder that binds on its

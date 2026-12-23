@@ -1,0 +1,9 @@
+{
+  "id": "neg-ttl-expired",
+  "note": "A negotiation opened with a 1-nanosecond TTL is already dead: the next offer lands past the deadline and returns ErrNegExpired.",
+  "agents": [{"cost": 5}, {"cost": 7}],
+  "ops": [
+    {"op": "neg-open", "agent": 0, "counter": 1, "capability": "bid", "neg": "n-ttl", "ttl_nanos": 1},
+    {"op": "neg-offer", "agent": 0, "neg": "n-ttl", "round": 0, "price": 100, "expect_error": "ErrNegExpired"}
+  ]
+}

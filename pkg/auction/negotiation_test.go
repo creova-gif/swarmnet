@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/creova-gif/swarmnet/pkg/a2a"
 	"github.com/creova-gif/swarmnet/pkg/audit"
@@ -350,5 +351,44 @@ func TestOutboundOffer(t *testing.T) {
 	o4 := offerFor(t, "n-remote", agents[1], 1, 90, privs[1])
 	if _, err := sb.OutboundOffer("spiffe://org-b/coord-b", o4); err != nil {
 		t.Fatalf("responder lodge: %v", err)
+	}
+}
+
+// A negotiation past its deadline expires on the next op to touch it —
+// same terminal state as the round cap, driven by wall clock. The
+// deadline lives in the neg-open audit record, so replay reproduces it.
+func TestNegotiationTTL(t *testing.T) {
+	c := NewCoordinator(audit.New())
+	privs, agents := registerFleet(t, c, 2)
+	sa := c.Session("spiffe://swarmnet/a0")
+	sb := c.Session("spiffe://swarmnet/a1")
+
+	if err := sa.OpenNegotiationTTL("n-ttl", agents[1], "bid", 25*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Offer(offerFor(t, "n-ttl", agents[0], 0, 100, privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(40 * time.Millisecond)
+	if err := sb.Offer(offerFor(t, "n-ttl", agents[1], 1, 85, privs[1])); !errors.Is(err, ErrNegExpired) {
+		t.Fatalf("offer past deadline: want ErrNegExpired, got %v", err)
+	}
+	st := c.Status()
+	if st.Negotiations[0].State != "expired" {
+		t.Fatalf("state = %s", st.Negotiations[0].State)
+	}
+
+	// Sweep retires silent negotiations without waiting for a touch.
+	if err := sa.OpenNegotiationTTL("n-ttl2", agents[1], "bid", 10*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if n := c.SweepNegotiations(); n != 1 {
+		t.Fatalf("swept %d, want 1", n)
+	}
+	for _, info := range c.Status().Negotiations {
+		if info.ID == "n-ttl2" && info.State != "expired" {
+			t.Fatalf("n-ttl2 state = %s", info.State)
+		}
 	}
 }

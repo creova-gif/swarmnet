@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/creova-gif/swarmnet/pkg/a2a"
 )
@@ -54,6 +55,7 @@ type negotiation struct {
 	offers     int
 	standing   *a2a.Offer
 	agreement  *a2a.Agreement
+	deadline   int64 // unix-nano expiry; 0 = never (WithNegTTL)
 }
 
 // WithMaxNegRounds caps the number of signed offers per negotiation before
@@ -67,6 +69,15 @@ func WithMaxNegRounds(n int) Option {
 	}
 }
 
+// WithNegTTL sets a wall-clock time-to-live for negotiations: a session
+// that stays open past its deadline expires on the next op touching it
+// or on a SweepNegotiations pass. 0 (default) disables TTL — the round
+// cap still bounds liveness. The deadline is written into the neg-open
+// audit record, so replay is deterministic.
+func WithNegTTL(d time.Duration) Option {
+	return func(c *Coordinator) { c.negTTL = d }
+}
+
 // OpenNegotiation declares a bilateral negotiation between initiator and
 // responder over a capability. The initiator must be a locally registered
 // agent ID. The responder may be a registered agent ID — its card must
@@ -78,12 +89,20 @@ func WithMaxNegRounds(n int) Option {
 func (c *Coordinator) OpenNegotiation(id, initiator, responder, capability string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.openNegotiation(id, initiator, responder, capability)
+	return c.openNegotiation(id, initiator, responder, capability, c.negTTL)
+}
+
+// OpenNegotiationTTL is OpenNegotiation with a per-negotiation TTL
+// override (0 falls back to the coordinator default).
+func (c *Coordinator) OpenNegotiationTTL(id, initiator, responder, capability string, ttl time.Duration) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.openNegotiation(id, initiator, responder, capability, ttl)
 }
 
 // openNegotiation resolves the responder as a registered agent or a bare
 // SPIFFE ID and records the negotiation.
-func (c *Coordinator) openNegotiation(id, initiator, responder, capability string) error {
+func (c *Coordinator) openNegotiation(id, initiator, responder, capability string, ttl time.Duration) error {
 	ic, ok := c.cards[initiator]
 	if !ok {
 		return ErrUnregistered
@@ -93,6 +112,9 @@ func (c *Coordinator) openNegotiation(id, initiator, responder, capability strin
 		initiator:  initiator,
 		capability: capability,
 		peers:      [2]string{ic.SPIFFEID, ""},
+	}
+	if ttl > 0 {
+		n.deadline = time.Now().Add(ttl).UnixNano()
 	}
 	if rc, ok := c.cards[responder]; ok {
 		if initiator == responder {
@@ -112,8 +134,36 @@ func (c *Coordinator) openNegotiation(id, initiator, responder, capability strin
 		return ErrUnregistered
 	}
 	c.negotiations[id] = n
-	c.Log.Append("neg-open", []byte(fmt.Sprintf("%s|%s|%s|%s", id, initiator, responder, capability)))
+	c.Log.Append("neg-open", []byte(fmt.Sprintf("%s|%s|%s|%s|%d", id, initiator, responder, capability, n.deadline)))
 	return nil
+}
+
+// touchExpire marks an open negotiation expired when its deadline has
+// passed, logging neg-expire for replay. Callers must hold c.mu.
+func (c *Coordinator) touchExpire(n *negotiation) {
+	if n != nil && n.state == negOpen && n.deadline != 0 && time.Now().UnixNano() > n.deadline {
+		n.state = negExpired
+		n.standing = nil
+		c.Log.Append("neg-expire", []byte(n.id))
+	}
+}
+
+// SweepNegotiations expires every open negotiation past its deadline —
+// the daemon calls this periodically so silent sessions retire without
+// waiting for the next op to touch them. Returns the number expired.
+func (c *Coordinator) SweepNegotiations() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, neg := range c.negotiations {
+		if neg.state == negOpen && neg.deadline != 0 && time.Now().UnixNano() > neg.deadline {
+			neg.state = negExpired
+			neg.standing = nil
+			c.Log.Append("neg-expire", []byte(neg.id))
+			n++
+		}
+	}
+	return n
 }
 
 // offer admits a signed offer into a negotiation on behalf of peer. The
@@ -128,6 +178,10 @@ func (c *Coordinator) offer(peer string, o *a2a.Offer) error {
 	n, ok := c.negotiations[o.NegotiationID]
 	if !ok || n.state != negOpen {
 		return ErrNegNotOpen
+	}
+	c.touchExpire(n)
+	if n.state != negOpen {
+		return ErrNegExpired
 	}
 	agent := n.initiator
 	if n.turn == 1 {
@@ -183,6 +237,10 @@ func (c *Coordinator) accept(peer, id string) (*a2a.Agreement, error) {
 	if !ok || n.state != negOpen {
 		return nil, ErrNegNotOpen
 	}
+	c.touchExpire(n)
+	if n.state != negOpen {
+		return nil, ErrNegExpired
+	}
 	if peer != n.peers[0] && peer != n.peers[1] {
 		return nil, ErrNotParty
 	}
@@ -215,6 +273,10 @@ func (c *Coordinator) decline(peer, id string) error {
 	if !ok || n.state != negOpen {
 		return ErrNegNotOpen
 	}
+	c.touchExpire(n)
+	if n.state != negOpen {
+		return ErrNegExpired
+	}
 	if peer != n.peers[0] && peer != n.peers[1] {
 		return ErrNotParty
 	}
@@ -229,11 +291,16 @@ func (c *Coordinator) decline(peer, id string) error {
 // OpenNegotiation opens a negotiation between this session's registered
 // agent and the named counterparty.
 func (s *BoundSession) OpenNegotiation(id, responderAgentID, capability string) error {
+	return s.OpenNegotiationTTL(id, responderAgentID, capability, 0)
+}
+
+// OpenNegotiationTTL opens with a per-negotiation TTL override.
+func (s *BoundSession) OpenNegotiationTTL(id, responderAgentID, capability string, ttl time.Duration) error {
 	initiator, ok := s.c.spiffes[s.peer]
 	if !ok {
 		return ErrUnregistered
 	}
-	return s.c.OpenNegotiation(id, initiator, responderAgentID, capability)
+	return s.c.OpenNegotiationTTL(id, initiator, responderAgentID, capability, ttl)
 }
 
 // Offer extends the negotiation with a signed offer — valid only on the
@@ -322,6 +389,10 @@ func (c *Coordinator) relayOffer(peer string, e NegOfferEntry) error {
 	n, ok := c.negotiations[e.Offer.NegotiationID]
 	if !ok || n.state != negOpen {
 		return ErrNegNotOpen
+	}
+	c.touchExpire(n)
+	if n.state != negOpen {
+		return ErrNegExpired
 	}
 	agent := n.initiator
 	if n.turn == 1 {

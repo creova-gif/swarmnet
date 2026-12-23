@@ -11,6 +11,7 @@
 | 0007 | [Bilateral offer/counter-offer negotiation](0007-bilateral-negotiation.md) | Accepted |
 | 0008 | [Pending responders and federated offer relay](0008-federated-negotiation.md) | Accepted |
 | 0009 | [Auction cancel](0009-auction-cancel.md) | Accepted |
+| 0010 | [Negotiation time-to-live](0010-negotiation-ttl.md) | Accepted |
 
 Format: context → decision → consequences → alternatives. Add one ADR per
 significant design choice, per `AGENTS.md`.

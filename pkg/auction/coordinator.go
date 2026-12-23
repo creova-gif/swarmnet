@@ -63,6 +63,7 @@ type Coordinator struct {
 
 	negotiations map[string]*negotiation // bilateral offer/counter-offer sessions
 	maxNegRounds int                     // offer cap per negotiation (WithMaxNegRounds)
+	negTTL       time.Duration           // per-negotiation time-to-live, 0 = never (WithNegTTL)
 	openers      map[string]string       // auctionID → SPIFFE ID that opened it ("" = unbound/in-process)
 	admins       map[string]bool         // SPIFFE IDs allowed to close any auction
 }

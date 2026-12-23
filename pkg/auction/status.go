@@ -204,10 +204,12 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 				ClearingPrice: clearing, TotalBids: total,
 			}
 		case "neg-open":
-			// Payload: neg|initiator|responder|capability — responder is a
-			// registered agent ID or a bare SPIFFE ID (pending responder).
-			parts := strings.SplitN(string(ev.Payload), "|", 4)
-			if len(parts) != 4 {
+			// Payload: neg|initiator|responder|capability[|deadline] —
+			// responder is a registered agent ID or a bare SPIFFE ID
+			// (pending responder); the optional deadline field predates
+			// TTL (4-part payloads decode with deadline 0).
+			parts := strings.SplitN(string(ev.Payload), "|", 5)
+			if len(parts) < 4 {
 				continue
 			}
 			ic, ok1 := c.cards[parts[1]]
@@ -217,6 +219,11 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 			n := &negotiation{
 				id: parts[0], initiator: parts[1],
 				peers: [2]string{ic.SPIFFEID, ""}, capability: parts[3],
+			}
+			if len(parts) == 5 {
+				if dl, err := strconv.ParseInt(parts[4], 10, 64); err == nil {
+					n.deadline = dl
+				}
 			}
 			if rc, ok2 := c.cards[parts[2]]; ok2 {
 				n.responder = parts[2]

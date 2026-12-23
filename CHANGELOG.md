@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
 - Bilateral negotiation (ADR 0007): `a2a.Offer`/`a2a.Agreement` +
   `neg-open`/`neg-offer`/`neg-accept`/`neg-decline` ops — two registered
   agents alternate signed offers through the coordinator with enforced

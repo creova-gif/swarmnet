@@ -77,6 +77,10 @@
 - [x] `neg-pull` wire op: home coordinator proxies the host's `status` for one negotiation, returned only to identities in the negotiation's `peers` pair (`ErrNotParty` otherwise) — `NegotiationInfo.Peers` added to `Status()`
 - [x] `PeerSet.AddrOf` host→addr resolution; `Client.OutboundOffer`/`PullNegotiation`; `agent -op neg-out|neg-pull -host spiffe://…`; daemon wiring reuses the existing peer set — no new flags (ADR 0008 follow-up) — `TestFederatedNegCourierOverMTLS` (responder never dials the host)
 
+## Negotiation simulation — done 2026-12-23
+
+- [x] `pkg/sim/negotiation_test.go`: 10 buyer/seller pairs negotiate with monotone-concession strategies (buyer walks to cap, seller to cost floor) — all agreements land inside ZOPA, no-overlap pairs decline, audit chain verifies (`TestNegotiationConvergence`)
+
 ## Queued — needs decisions
 
 - [ ] Live LLM baseline execution (adapter ready; needs `OPENAI_API_KEY` + optional `SWARMNET_LLM_BASE`/`SWARMNET_LLM_MODEL`)

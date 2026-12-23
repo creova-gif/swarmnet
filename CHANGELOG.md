@@ -41,6 +41,11 @@
   responder negotiates end-to-end without dialing the host);
   `Client.OutboundOffer`/`PullNegotiation`, `agent -op neg-out|neg-pull
   -host spiffe://…`; `PeerSet.AddrOf`
+- `pkg/sim` negotiation scenario: 10 buyer/seller pairs run
+  monotone-concession strategies through the real coordinator —
+  agreements always land inside the zone of possible agreement,
+  no-overlap pairs decline, audit chain verifies
+  (`TestNegotiationConvergence`)
 - Auction cancel (ADR 0009): `cancel` wire op + `Client.Cancel` +
   `agent -op cancel` retires an open auction without settlement —
   the only retirement path for no-bid auctions, which `Close` rejects

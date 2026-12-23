@@ -61,17 +61,18 @@ func (s *Server) Serve(ln net.Listener) error {
 }
 
 type request struct {
-	Op         string              `json:"op"`
-	Card       *a2a.CapabilityCard `json:"card,omitempty"`
-	Auction    string              `json:"auction,omitempty"`
-	Agent      string              `json:"agent,omitempty"`
-	Capability string              `json:"capability,omitempty"`
-	Commit     string              `json:"commit,omitempty"` // base64
-	Bid        *a2a.TaskBid        `json:"bid,omitempty"`
-	Snap       json.RawMessage     `json:"snap,omitempty"`
-	Peer       string              `json:"peer,omitempty"` // target SPIFFE (grant-peer/revoke-peer)
-	Neg        string              `json:"neg,omitempty"`  // negotiation ID
-	Offer      *a2a.Offer          `json:"offer,omitempty"`
+	Op         string                 `json:"op"`
+	Card       *a2a.CapabilityCard    `json:"card,omitempty"`
+	Auction    string                 `json:"auction,omitempty"`
+	Agent      string                 `json:"agent,omitempty"`
+	Capability string                 `json:"capability,omitempty"`
+	Commit     string                 `json:"commit,omitempty"` // base64
+	Bid        *a2a.TaskBid           `json:"bid,omitempty"`
+	Snap       json.RawMessage        `json:"snap,omitempty"`
+	Peer       string                 `json:"peer,omitempty"` // target SPIFFE (grant-peer/revoke-peer)
+	Neg        string                 `json:"neg,omitempty"`  // negotiation ID
+	Offer      *a2a.Offer             `json:"offer,omitempty"`
+	NegEntry   *auction.NegOfferEntry `json:"negentry,omitempty"` // neg-relay
 }
 
 type reply struct {
@@ -218,9 +219,25 @@ func (s *Server) handle(raw net.Conn) {
 				continue
 			}
 			enc.Encode(reply{OK: true})
+		case "neg-relay":
+			if req.NegEntry == nil {
+				fail(auction.ErrBadCard)
+				continue
+			}
+			if err := sess.RelayOffer(*req.NegEntry); err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true})
 		case "status":
 			st := s.Coord.Status()
 			enc.Encode(reply{OK: true, Status: &st})
+		case "cancel":
+			if err := sess.Cancel(req.Auction); err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true})
 		case "close":
 			res, err := sess.Close(req.Auction)
 			if err != nil {

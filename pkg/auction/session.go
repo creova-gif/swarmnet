@@ -76,6 +76,15 @@ func (s *BoundSession) Reveal(bid *a2a.TaskBid) error {
 	return s.c.Reveal(bid)
 }
 
+// Cancel retires an open auction without settlement — same opener/admin
+// gate as Close.
+func (s *BoundSession) Cancel(auctionID string) error {
+	if !s.c.closeable(auctionID, s.peer) {
+		return ErrPeerMismatch
+	}
+	return s.c.Cancel(auctionID)
+}
+
 // GrantPeer authorizes a federated peer coordinator identity at runtime —
 // restricted to sessions bound to an admin (WithAdmins).
 func (s *BoundSession) GrantPeer(spiffeID string) error {

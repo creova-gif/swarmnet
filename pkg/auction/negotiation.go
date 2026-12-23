@@ -68,34 +68,50 @@ func WithMaxNegRounds(n int) Option {
 }
 
 // OpenNegotiation declares a bilateral negotiation between initiator and
-// responder over a capability. Both agents must be registered; the
-// responder's card must advertise the capability (when non-empty).
-// Re-opening a terminal negotiation starts fresh — mirroring auction
-// reopen semantics (the prior rounds/agreement are dropped).
+// responder over a capability. The initiator must be a locally registered
+// agent ID. The responder may be a registered agent ID — its card must
+// advertise the capability when non-empty — or a bare SPIFFE ID for a
+// pending responder whose card arrives later (register op or neg-relay).
+// A pending responder binds its agent identity on its first offer; the
+// capability check runs at that point. Re-opening a terminal negotiation
+// starts fresh — mirroring auction reopen semantics.
 func (c *Coordinator) OpenNegotiation(id, initiator, responder, capability string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.openNegotiation(id, initiator, responder, capability)
+}
+
+// openNegotiation resolves the responder as a registered agent or a bare
+// SPIFFE ID and records the negotiation.
+func (c *Coordinator) openNegotiation(id, initiator, responder, capability string) error {
 	ic, ok := c.cards[initiator]
 	if !ok {
 		return ErrUnregistered
 	}
-	rc, ok := c.cards[responder]
-	if !ok {
-		return ErrUnregistered
-	}
-	if initiator == responder {
-		return ErrBadSPIFFE
-	}
-	if capability != "" && !hasCapability(rc, capability) {
-		return ErrMissingCapability
-	}
-	c.negotiations[id] = &negotiation{
+	n := &negotiation{
 		id:         id,
 		initiator:  initiator,
-		responder:  responder,
-		peers:      [2]string{ic.SPIFFEID, rc.SPIFFEID},
 		capability: capability,
+		peers:      [2]string{ic.SPIFFEID, ""},
 	}
+	if rc, ok := c.cards[responder]; ok {
+		if initiator == responder {
+			return ErrBadSPIFFE
+		}
+		if capability != "" && !hasCapability(rc, capability) {
+			return ErrMissingCapability
+		}
+		n.responder = responder
+		n.peers[1] = rc.SPIFFEID
+	} else if a2a.ValidSPIFFE(responder) {
+		if responder == ic.SPIFFEID {
+			return ErrBadSPIFFE
+		}
+		n.peers[1] = responder // pending: agent identity binds on first offer
+	} else {
+		return ErrUnregistered
+	}
+	c.negotiations[id] = n
 	c.Log.Append("neg-open", []byte(fmt.Sprintf("%s|%s|%s|%s", id, initiator, responder, capability)))
 	return nil
 }
@@ -115,20 +131,33 @@ func (c *Coordinator) offer(peer string, o *a2a.Offer) error {
 	}
 	agent := n.initiator
 	if n.turn == 1 {
-		agent = n.responder
+		agent = n.responder // may be "" for a pending responder
 	}
-	if peer != n.peers[n.turn] || o.AgentID != agent {
+	if peer != n.peers[n.turn] {
 		return ErrNotYourTurn
 	}
-	card := c.cards[agent]
+	card, ok := c.cards[o.AgentID]
+	if !ok {
+		return ErrUnregistered
+	}
+	if card.SPIFFEID != n.peers[n.turn] || (agent != "" && o.AgentID != agent) {
+		return ErrNotYourTurn
+	}
 	if !o.Verify(&card) {
-		c.penalize(agent)
+		c.penalize(o.AgentID)
 		return ErrBadOfferSig
+	}
+	if n.responder == "" && n.turn == 1 {
+		// Pending responder binds its agent identity on its first offer.
+		if n.capability != "" && !hasCapability(card, n.capability) {
+			return ErrMissingCapability
+		}
+		n.responder = o.AgentID
 	}
 	if o.Round != n.offers {
 		return ErrNotYourTurn
 	}
-	if err := c.gate(agent); err != nil {
+	if err := c.gate(o.AgentID); err != nil {
 		return err
 	}
 	n.standing = o
@@ -221,4 +250,86 @@ func (s *BoundSession) Accept(id string) (*a2a.Agreement, error) {
 // Decline walks away from the negotiation with no agreement.
 func (s *BoundSession) Decline(id string) error {
 	return s.c.decline(s.peer, id)
+}
+
+// NegOfferEntry carries a responder's signed offer plus its capability
+// card between coordinators — the negotiation analogue of RelayEntry.
+// The host re-verifies the card, the card↔offer binding, and the offer
+// signature before admission; a peer can censor but never forge a move.
+type NegOfferEntry struct {
+	Card  a2a.CapabilityCard
+	Offer *a2a.Offer
+}
+
+// RelayOffer admits a federated negotiation offer through an authorized
+// peer session.
+func (s *BoundSession) RelayOffer(e NegOfferEntry) error {
+	if !s.c.relayPeers[s.peer] {
+		return ErrNotPeer
+	}
+	return s.c.relayOffer(s.peer, e)
+}
+
+// relayOffer verifies and admits an offer relayed by a federated peer
+// coordinator. The card must live in the peer's trust domain and must
+// belong to the negotiation party currently on move; a pending responder
+// (opened toward a bare SPIFFE ID) binds its card+agent identity here.
+// Relayed offers skip per-agent op throttling — peer volume is governed
+// by peer trust, same as bid relay.
+func (c *Coordinator) relayOffer(peer string, e NegOfferEntry) error {
+	if !e.Card.Verify() {
+		return ErrBadCard
+	}
+	if !a2a.ValidSPIFFE(e.Card.SPIFFEID) || trustDomainOf(e.Card.SPIFFEID) != trustDomainOf(peer) {
+		return ErrBadSPIFFE
+	}
+	if e.Offer == nil || e.Offer.AgentID != e.Card.AgentID || !e.Offer.Verify(&e.Card) {
+		return ErrBadOfferSig
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n, ok := c.negotiations[e.Offer.NegotiationID]
+	if !ok || n.state != negOpen {
+		return ErrNegNotOpen
+	}
+	agent := n.initiator
+	if n.turn == 1 {
+		agent = n.responder
+	}
+	if e.Card.SPIFFEID != n.peers[n.turn] || (agent != "" && e.Offer.AgentID != agent) {
+		return ErrNotYourTurn
+	}
+	if _, known := c.cards[e.Card.AgentID]; !known {
+		if owner, dup := c.spiffes[e.Card.SPIFFEID]; dup && owner != e.Card.AgentID {
+			return ErrBadSPIFFE
+		}
+		c.cards[e.Card.AgentID] = e.Card
+		c.spiffes[e.Card.SPIFFEID] = e.Card.AgentID
+		payload, _ := json.Marshal(e.Card)
+		c.Log.Append("register", payload)
+	}
+	if n.responder == "" && n.turn == 1 {
+		if n.capability != "" && !hasCapability(e.Card, n.capability) {
+			return ErrMissingCapability
+		}
+		n.responder = e.Offer.AgentID
+	}
+	if e.Offer.Round != n.offers {
+		return ErrNotYourTurn
+	}
+	o := e.Offer
+	n.standing = o
+	n.offers++
+	n.turn = 1 - n.turn
+	c.relayCount[peer]++
+	payload, _ := json.Marshal(o)
+	c.Log.Append("neg-relay", []byte(fmt.Sprintf("%s|%s|%s", peer, o.NegotiationID, o.AgentID)))
+	c.Log.Append("neg-offer", payload)
+	if n.offers >= c.maxNegRounds {
+		n.state = negExpired
+		n.standing = nil
+		c.Log.Append("neg-expire", []byte(n.id))
+		return ErrNegExpired
+	}
+	return nil
 }

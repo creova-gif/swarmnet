@@ -25,6 +25,20 @@
 - `Status().Federation`: authorized peers, per-peer admitted relay
   counts, and reputation merges ingested — counters replay from the audit
   log (`TestFederationStatus`)
+- Federated negotiation (ADR 0008): `neg-open` accepts a bare
+  `spiffe://` responder — a pending responder binds its agent identity
+  on its first offer, capability-checked at bind time; `neg-relay` wire
+  op + `federation.RelayOffer` lets an authorized peer coordinator
+  inject a responder's (card, signed offer) pair so agents behind a
+  trust boundary negotiate without dialing the host
+  (`TestPendingResponder`, `TestNegRelayOffer`,
+  `TestFederatedNegRelayOverMTLS`)
+- Auction cancel (ADR 0009): `cancel` wire op + `Client.Cancel` +
+  `agent -op cancel` retires an open auction without settlement —
+  the only retirement path for no-bid auctions, which `Close` rejects
+  (`ErrNoBids`); opener/admin-gated, audit-logged, replayed
+  (`TestCancelAuction`, `TestCancelFreesOpenCap`,
+  `cancel-empty-auction` fixture); 3 new evals v2 fixtures
 
 ## [0.4.0] - 2026-12-16
 

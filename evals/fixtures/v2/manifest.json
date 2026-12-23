@@ -21,6 +21,9 @@
     "neg-counter-accept.json",
     "neg-turn-violations.json",
     "neg-decline-reopen.json",
-    "neg-round-cap.json"
+    "neg-round-cap.json",
+    "cancel-empty-auction.json",
+    "neg-pending-responder.json",
+    "neg-open-unregistered-counterparty.json"
   ]
 }

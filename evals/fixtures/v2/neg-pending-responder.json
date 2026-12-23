@@ -1,0 +1,12 @@
+{
+  "id": "neg-pending-responder",
+  "note": "Open toward a bare SPIFFE ID: the responder is pending until its first signed offer binds agent-01 to spiffe://swarmnet/agent-01. A wrong-SPIFFE agent cannot hijack the responder seat.",
+  "agents": [{"cost": 5}, {"cost": 7}, {"cost": 3}],
+  "ops": [
+    {"op": "neg-open", "agent": 0, "counter_spiffe": "spiffe://swarmnet/agent-01", "capability": "bid"},
+    {"op": "neg-offer", "agent": 0, "round": 0, "price": 100},
+    {"op": "neg-offer", "agent": 2, "round": 1, "price": 1, "expect_error": "ErrNotYourTurn"},
+    {"op": "neg-offer", "agent": 1, "round": 1, "price": 88},
+    {"op": "neg-accept", "agent": 0, "expect": {"agreement_price": 88}}
+  ]
+}

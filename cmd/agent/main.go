@@ -99,6 +99,11 @@ func main() {
 		}
 		out["auction"] = *auction
 		out["price"] = *price
+	case "cancel":
+		if err := cl.Cancel(*auction); err != nil {
+			log.Fatal(err)
+		}
+		out["auction"] = *auction
 	case "settle":
 		res, err := cl.Settle(*auction)
 		if err != nil {

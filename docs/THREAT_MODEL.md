@@ -39,6 +39,9 @@ append-only audit log. Covers `pkg/` (core) and `ee/` (governance boundary).
 | Non-party or out-of-turn identity injects/accepts a negotiation offer | Elevation | TB1 | `neg-*` ops bound to the two parties' mTLS identities; strict turn alternation (`ErrNotParty`, `ErrNotYourTurn`) | `TestNegotiationTurns`, `TestNegotiationOverMTLS` |
 | Forged or renumbered negotiation offer | Tampering | TB1 | Offer signature covers coordinator-assigned round; verify against registered card (`ErrBadOfferSig` + reputation penalty) | `TestNegotiationBadSig`, `neg-turn-violations` fixture |
 | Non-converging negotiation burns coordinator resources | DoS | TB1 | `WithMaxNegRounds` cap expires the session; offers count against the per-identity op rate limit | `TestNegotiationExpiry`, `neg-round-cap` fixture |
+| Peer injects a negotiation offer for an agent outside its trust domain | Spoofing | TB2 | `neg-relay` re-checks `trustDomainOf(card) == trustDomainOf(peer)`, card↔offer binding, and that the carried SPIFFE ID is the party on move | `TestNegRelayOffer`, `TestFederatedNegRelayOverMTLS` |
+| Wrong agent hijacks a pending responder seat | Elevation | TB1 | `neg-open` pins `peers[1]` to the declared SPIFFE ID; the responder binds only via a card carrying that exact identity | `TestPendingResponder`, `neg-pending-responder` fixture |
+| No-bid auctions permanently exhaust the open cap | DoS | TB1 | `cancel` retires open auctions without settlement — opener/admin gated, audit-logged (`ErrAuctionClosed` on settled) | `TestCancelAuction`, `cancel-empty-auction` fixture |
 | Ops/console endpoints leak coordinator state | Info disclosure | ops | Read-only, unauthenticated by design — operator MUST bind to localhost or front with an auth proxy; no write ops exposed | `TestConsoleEndpoints` |
 
 ## Coverage Status
@@ -112,6 +115,15 @@ Implemented and verified:
 - Relay observability — `Status().Federation` reports authorized peers,
   per-peer admitted relay counts, and reputation merges ingested;
   counters replay from the audit log (`TestFederationStatus`)
+- Auction cancel — `cancel` retires open auctions without settlement
+  (opener/admin gated, audit-replayed); settled auctions are terminal
+  (`ErrAuctionClosed`); covered by `TestCancelAuction`,
+  `TestCancelFreesOpenCap`, and `cancel-empty-auction`
+- Federated negotiation — pending responders opened toward a bare SPIFFE
+  ID bind on first offer; `neg-relay` admits peer-carried (card, offer)
+  pairs under the same trust-domain rule as bid relay (ADR 0008);
+  covered by `TestPendingResponder`, `TestNegRelayOffer`, and
+  `TestFederatedNegRelayOverMTLS`
 - Bilateral negotiation — signed offer/counter-offer sessions between two
   registered agents with enforced turn alternation, terminal
   agree/decline/expire states, and audit-replay reconstruction (ADR 0007);

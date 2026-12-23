@@ -3,6 +3,7 @@ package federation
 import (
 	"fmt"
 
+	"github.com/creova-gif/swarmnet/pkg/a2a"
 	"github.com/creova-gif/swarmnet/pkg/auction"
 	"github.com/creova-gif/swarmnet/pkg/transport"
 )
@@ -21,4 +22,16 @@ func RelayAuction(dst *transport.Client, src *auction.Coordinator, auctionID str
 		sent++
 	}
 	return sent, nil
+}
+
+// RelayOffer pushes one responder's signed negotiation offer (plus its
+// card, so the host can verify without prior registration) into a
+// negotiation hosted by dst — the negotiation analogue of RelayAuction.
+// The host admits it only when the carried card belongs to the party on
+// move and lives in the peer coordinator's trust domain.
+func RelayOffer(dst *transport.Client, card a2a.CapabilityCard, offer *a2a.Offer) error {
+	if err := dst.RelayOffer(auction.NegOfferEntry{Card: card, Offer: offer}); err != nil {
+		return fmt.Errorf("federation: relay offer %s: %w", offer.AgentID, err)
+	}
+	return nil
 }

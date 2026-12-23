@@ -1,0 +1,58 @@
+{
+  "id": "cancel-empty-auction",
+  "note": "An auction with no reveals cannot be settled (ErrNoBids) \u2014 cancel is the only way to retire it. A settled auction cannot be cancelled: results stand.",
+  "agents": [
+    {
+      "cost": 5
+    }
+  ],
+  "ops": [
+    {
+      "op": "open",
+      "auction": "e1"
+    },
+    {
+      "op": "close",
+      "auction": "e1",
+      "expect_error": "ErrNoBids"
+    },
+    {
+      "op": "cancel",
+      "auction": "e1"
+    },
+    {
+      "op": "cancel",
+      "auction": "e1",
+      "expect_error": "ErrAuctionNotOpen"
+    },
+    {
+      "op": "open",
+      "auction": "e1"
+    },
+    {
+      "op": "commit",
+      "auction": "e1",
+      "agent": 0,
+      "price": 9
+    },
+    {
+      "op": "reveal",
+      "auction": "e1",
+      "agent": 0,
+      "price": 9
+    },
+    {
+      "op": "close",
+      "auction": "e1",
+      "expect": {
+        "winner": "agent-00",
+        "clearing_price": 9
+      }
+    },
+    {
+      "op": "cancel",
+      "auction": "e1",
+      "expect_error": "ErrAuctionClosed"
+    }
+  ]
+}

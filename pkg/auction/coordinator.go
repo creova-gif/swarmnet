@@ -201,6 +201,28 @@ func (c *Coordinator) openAuction(auctionID, requiredCapability, opener string) 
 	return nil
 }
 
+// Cancel retires an open auction without settlement — the escape hatch for
+// auctions that attracted no bids (Close requires at least one reveal, so
+// without cancel an empty auction could never be retired and would leak
+// against the open-auction cap). Commits, reveals, and the opener record
+// are dropped; a settled auction cannot be cancelled — results stand.
+func (c *Coordinator) Cancel(auctionID string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.open[auctionID]; !ok {
+		return ErrAuctionNotOpen
+	}
+	if c.closed[auctionID] {
+		return ErrAuctionClosed
+	}
+	delete(c.open, auctionID)
+	delete(c.openers, auctionID)
+	delete(c.commits, auctionID)
+	delete(c.reveals, auctionID)
+	c.Log.Append("cancel", []byte(auctionID))
+	return nil
+}
+
 // closeable reports whether peer may settle auctionID: the recorded opener
 // or an admin. Auctions opened unbound (in-process) are closeable by anyone.
 func (c *Coordinator) closeable(auctionID, peer string) bool {

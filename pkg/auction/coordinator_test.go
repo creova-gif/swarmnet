@@ -832,3 +832,74 @@ func TestFederationStatus(t *testing.T) {
 		t.Fatalf("restored federation = %+v", st2.Federation)
 	}
 }
+
+// Cancel retires an open auction without settlement: commits/reveals are
+// dropped, the open cap is freed, settled auctions cannot be cancelled.
+func TestCancelAuction(t *testing.T) {
+	c, privs := setup(t, 2)
+	if err := c.Open("a1", ""); err != nil {
+		t.Fatal(err)
+	}
+	bid := bidFor(t, "a1", "a0", 7, privs[0])
+	if err := c.Commit("a1", bid.AgentID, bid.Commitment()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Cancel("a1"); err != nil {
+		t.Fatal(err)
+	}
+	st := c.Status()
+	for _, a := range st.Auctions {
+		if a.ID == "a1" {
+			t.Fatalf("cancelled auction still listed: %+v", a)
+		}
+	}
+	if err := c.Cancel("a1"); !errors.Is(err, ErrAuctionNotOpen) {
+		t.Fatalf("re-cancel: want ErrAuctionNotOpen, got %v", err)
+	}
+	// An empty auction is unclosable (ErrNoBids) but cancellable — cancel
+	// is the only way to retire it.
+	if err := c.Open("a2", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Close("a2"); !errors.Is(err, ErrNoBids) {
+		t.Fatalf("empty close: want ErrNoBids, got %v", err)
+	}
+	if err := c.Cancel("a2"); err != nil {
+		t.Fatal(err)
+	}
+	// Settled auctions cannot be cancelled — results stand.
+	if err := c.Open("a3", ""); err != nil {
+		t.Fatal(err)
+	}
+	b := bidFor(t, "a3", "a1", 3, privs[1])
+	if err := c.Commit("a3", b.AgentID, b.Commitment()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Reveal(b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Close("a3"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Cancel("a3"); !errors.Is(err, ErrAuctionClosed) && !errors.Is(err, ErrAuctionNotOpen) {
+		t.Fatalf("settled cancel should fail, got %v", err)
+	}
+}
+
+// Cancel frees the open-auction cap so a full board drains without settles.
+func TestCancelFreesOpenCap(t *testing.T) {
+	c, _ := setup(t, 1)
+	c.maxOpen = 1
+	if err := c.Open("cap", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Open("cap2", ""); !errors.Is(err, ErrThrottle) {
+		t.Fatalf("want ErrThrottle, got %v", err)
+	}
+	if err := c.Cancel("cap"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Open("cap2", ""); err != nil {
+		t.Fatalf("cancel did not free cap: %v", err)
+	}
+}

@@ -29,17 +29,18 @@ type agentSpec struct {
 }
 
 type opSpec struct {
-	Op         string       `json:"op"`
-	Agent      int          `json:"agent"`
-	Counter    int          `json:"counter"` // counterparty agent index (neg-open)
-	Price      float64      `json:"price"`
-	Round      int          `json:"round"` // offer round (neg-offer)
-	Terms      string       `json:"terms"`
-	Capability string       `json:"capability"`
-	Auction    string       `json:"auction"`
-	Neg        string       `json:"neg"` // negotiation ID (neg-* ops)
-	ExpectErr  string       `json:"expect_error"`
-	Expect     *expectBlock `json:"expect"`
+	Op            string       `json:"op"`
+	Agent         int          `json:"agent"`
+	Counter       int          `json:"counter"`        // counterparty agent index (neg-open)
+	CounterSPIFFE string       `json:"counter_spiffe"` // pending responder SPIFFE (neg-open)
+	Price         float64      `json:"price"`
+	Round         int          `json:"round"` // offer round (neg-offer)
+	Terms         string       `json:"terms"`
+	Capability    string       `json:"capability"`
+	Auction       string       `json:"auction"`
+	Neg           string       `json:"neg"` // negotiation ID (neg-* ops)
+	ExpectErr     string       `json:"expect_error"`
+	Expect        *expectBlock `json:"expect"`
 }
 
 type expectBlock struct {
@@ -214,7 +215,11 @@ func TestEdgeCaseFixturesV2(t *testing.T) {
 				switch o.Op {
 				case "neg-open":
 					sess := c.Session(spiffes[o.Agent])
-					checkErr(t, sess.OpenNegotiation(negID(o), agentID(o.Counter), o.Capability), o.ExpectErr)
+					counter := o.CounterSPIFFE
+					if counter == "" {
+						counter = agentID(o.Counter)
+					}
+					checkErr(t, sess.OpenNegotiation(negID(o), counter, o.Capability), o.ExpectErr)
 				case "neg-offer":
 					sess := c.Session(spiffes[o.Agent])
 					checkErr(t, sess.Offer(offerFor(o)), o.ExpectErr)
@@ -238,6 +243,8 @@ func TestEdgeCaseFixturesV2(t *testing.T) {
 					checkErr(t, c.Commit(auctionOf(o), b.AgentID, b.Commitment()), o.ExpectErr)
 				case "reveal":
 					checkErr(t, c.Reveal(bidFor(o)), o.ExpectErr)
+				case "cancel":
+					checkErr(t, c.Cancel(auctionOf(o)), o.ExpectErr)
 				case "close":
 					res, err := c.Close(auctionOf(o))
 					checkErr(t, err, o.ExpectErr)

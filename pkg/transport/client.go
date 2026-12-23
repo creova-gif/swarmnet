@@ -152,6 +152,14 @@ func (c *Client) Accept(id string) (*a2a.Agreement, error) {
 	return r.Agreement, nil
 }
 
+// RelayOffer pushes a federated negotiation offer (responder card + signed
+// offer) into a negotiation hosted by this coordinator. Requires the
+// caller's identity to be an authorized federated peer.
+func (c *Client) RelayOffer(e auction.NegOfferEntry) error {
+	_, err := c.call(request{Op: "neg-relay", NegEntry: &e})
+	return err
+}
+
 // Decline walks away from a negotiation with no agreement.
 func (c *Client) Decline(id string) error {
 	_, err := c.call(request{Op: "neg-decline", Neg: id})
@@ -165,6 +173,12 @@ func (c *Client) Status() (*auction.Status, error) {
 		return nil, err
 	}
 	return r.Status, nil
+}
+
+// Cancel retires an open auction without settlement (opener or admin only).
+func (c *Client) Cancel(auctionID string) error {
+	_, err := c.call(request{Op: "cancel", Auction: auctionID})
+	return err
 }
 
 // Settle closes the auction and returns the consensus result.

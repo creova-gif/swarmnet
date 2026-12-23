@@ -105,6 +105,12 @@ offer signature (forged offers decay reputation); `WithMaxNegRounds`
 bounds non-converging sessions. Every transition is audit-logged and
 survives crash recovery; `status` shows parties, rounds, and agreements.
 
+Negotiation also reaches across trust domains: `neg-open` accepts a
+bare `spiffe://` counterparty (a pending responder that binds on its
+first offer), and an authorized peer coordinator can relay the
+responder's card + signed offers in via `neg-relay` — cross-org agents
+negotiate without ever dialing the host coordinator (ADR 0008).
+
 ## Federation
 
 Coordinators in different SPIFFE trust domains federate two ways:

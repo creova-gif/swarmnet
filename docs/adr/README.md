@@ -9,6 +9,8 @@
 | 0005 | [Federated peer discovery with outbound-only gossip](0005-peer-discovery.md) | Accepted |
 | 0006 | [Admin-gated peer rotation and relay observability](0006-peer-rotation-observability.md) | Accepted |
 | 0007 | [Bilateral offer/counter-offer negotiation](0007-bilateral-negotiation.md) | Accepted |
+| 0008 | [Pending responders and federated offer relay](0008-federated-negotiation.md) | Accepted |
+| 0009 | [Auction cancel](0009-auction-cancel.md) | Accepted |
 
 Format: context → decision → consequences → alternatives. Add one ADR per
 significant design choice, per `AGENTS.md`.

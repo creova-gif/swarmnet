@@ -158,6 +158,12 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 			delete(c.commits, parts[0])
 			delete(c.reveals, parts[0])
 			delete(c.results, parts[0])
+		case "cancel":
+			id := string(ev.Payload)
+			delete(c.open, id)
+			delete(c.openers, id)
+			delete(c.commits, id)
+			delete(c.reveals, id)
 		case "commit":
 			id, agent, commit, ok := parseCommit(ev.Payload)
 			if !ok {
@@ -196,21 +202,29 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 				ClearingPrice: clearing, TotalBids: total,
 			}
 		case "neg-open":
-			// Payload: neg|initiator|responder|capability — mirror
-			// OpenNegotiation's reopen semantics.
+			// Payload: neg|initiator|responder|capability — responder is a
+			// registered agent ID or a bare SPIFFE ID (pending responder).
 			parts := strings.SplitN(string(ev.Payload), "|", 4)
 			if len(parts) != 4 {
 				continue
 			}
 			ic, ok1 := c.cards[parts[1]]
-			rc, ok2 := c.cards[parts[2]]
-			if !ok1 || !ok2 {
+			if !ok1 {
 				continue
 			}
-			c.negotiations[parts[0]] = &negotiation{
-				id: parts[0], initiator: parts[1], responder: parts[2],
-				peers: [2]string{ic.SPIFFEID, rc.SPIFFEID}, capability: parts[3],
+			n := &negotiation{
+				id: parts[0], initiator: parts[1],
+				peers: [2]string{ic.SPIFFEID, ""}, capability: parts[3],
 			}
+			if rc, ok2 := c.cards[parts[2]]; ok2 {
+				n.responder = parts[2]
+				n.peers[1] = rc.SPIFFEID
+			} else if a2a.ValidSPIFFE(parts[2]) {
+				n.peers[1] = parts[2]
+			} else {
+				continue
+			}
+			c.negotiations[parts[0]] = n
 		case "neg-offer":
 			var o a2a.Offer
 			if err := json.Unmarshal(ev.Payload, &o); err != nil {
@@ -220,9 +234,18 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 			if n == nil || n.state != negOpen {
 				continue
 			}
+			if n.turn == 1 && n.responder == "" {
+				n.responder = o.AgentID // pending responder binds on first offer
+			}
 			n.standing = &o
 			n.offers++
 			n.turn = 1 - n.turn
+		case "neg-relay":
+			// Payload: peer|neg|agent — relayed offer counter.
+			parts := strings.Split(string(ev.Payload), "|")
+			if len(parts) == 3 {
+				c.relayCount[parts[0]]++
+			}
 		case "neg-accept":
 			parts := strings.Split(string(ev.Payload), "|")
 			if len(parts) != 2 {

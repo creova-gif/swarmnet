@@ -71,7 +71,7 @@ moats:
     evaluation_methodology: "Held-out domain benchmark accuracy vs. generic baselines"
     benchmark_baseline: "Public generic benchmarks"
     acceptance_threshold: "Statistically significant accuracy & reliability gain on held-out domain suite"
-    latest_verified_result: "synthetic tier: v1 — 4 settlement fixtures; v2 — 12 protocol-edge op-sequence fixtures (ghost-commit, reveal-without-commit, duplicate reveal/commit, bid-after-close, missing-capability, zero-price, reopen-after-close, foreign-domain, bid-cap, open-cap, unregistered-reveal), all replayed green (2026-12-16)"
+    latest_verified_result: "synthetic tier: v1 — 4 settlement fixtures; v2 — 19 protocol-edge op-sequence fixtures (auction edges + negotiation edges: turn violations, decline/reopen, round cap, pending responder, unregistered counterparty, cancel-empty-auction), all replayed green (2026-12-22)"
     evidence_references:
       - "evals/fixtures/v1/manifest.json"
       - "evals/evals_test.go"
@@ -118,7 +118,7 @@ moats:
       - "Authorized peer-coordinator bid relay with cryptographic re-verification (ADR 0004)"
       - "Signed reputation snapshots with merge-min sharing across trust domains"
       - "Tenant isolation via SPIFFE trust domains"
-    implementation_status: "Federated bid relay + signed reputation snapshots implemented and tested over mTLS (TestFederatedRelayOverMTLS, TestReputationSnapshotSharing); daemon auto-federation (-peers/-peer-interval) verified live between two coordinators on a shared dev CA; peer discovery via 'peers' gossip op landed 2026-12-15 (ADR 0005, TestPeerDiscoveryOverMTLS) — discovered coordinators become outbound targets only, inbound authorization stays operator-set; admin-gated runtime rotation + per-peer relay observability landed 2026-12-16 (ADR 0006, TestPeerRotation*, TestFederationStatus); multi-org deployment unproven"
+    implementation_status: "Federated bid relay + signed reputation snapshots implemented and tested over mTLS (TestFederatedRelayOverMTLS, TestReputationSnapshotSharing); daemon auto-federation (-peers/-peer-interval) verified live between two coordinators on a shared dev CA; peer discovery via 'peers' gossip op landed 2026-12-15 (ADR 0005, TestPeerDiscoveryOverMTLS) — discovered coordinators become outbound targets only, inbound authorization stays operator-set; admin-gated runtime rotation + per-peer relay observability landed 2026-12-16 (ADR 0006, TestPeerRotation*, TestFederationStatus); federated negotiation landed 2026-12-22 (ADR 0008): pending SPIFFE responders + neg-relay let a peer coordinator carry a responder's card+signed offer into a hosted negotiation — cross-org agents negotiate without dialing the host (TestFederatedNegRelayOverMTLS); multi-org deployment unproven"
     research_dependencies: []
     code_locations:
       - "pkg/federation/"
@@ -130,7 +130,7 @@ moats:
     evaluation_methodology: "Over-the-wire federation tests; future adoption metrics (peer count, relay volume, reputation coverage)"
     benchmark_baseline: "Single-coordinator in-process auctions"
     acceptance_threshold: "Two+ production coordinators relaying bids and reputation across distinct trust domains"
-    latest_verified_result: "synthetic tier: org-b agent's bid relayed through peer SVID into org-a auction over real mTLS and settled correctly; unauthorized relays rejected (2026-12-13); peers op returns outbound targets to authorized peers only, gossip merge dedups/skips self, ordinary agents rejected (2026-12-15); admin grant/revoke mutates relayPeers over the wire, transitions replay from the audit log, Status().Federation reports per-peer relay counts (2026-12-16)"
+    latest_verified_result: "synthetic tier: org-b agent's bid relayed through peer SVID into org-a auction over real mTLS and settled correctly; unauthorized relays rejected (2026-12-13); peers op returns outbound targets to authorized peers only, gossip merge dedups/skips self, ordinary agents rejected (2026-12-15); admin grant/revoke mutates relayPeers over the wire, transitions replay from the audit log, Status().Federation reports per-peer relay counts (2026-12-16); pending responder binds on first relayed offer, cross-domain/agreed over real mTLS (2026-12-22)"
     evidence_references:
       - "pkg/federation/relay_test.go"
       - "docs/adr/0004-federated-bid-relay.md"

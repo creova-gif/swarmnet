@@ -64,6 +64,13 @@
 - [x] `neg-open`/`neg-offer`/`neg-accept`/`neg-decline` wire ops + `Client` methods + `agent -op neg-*` (`-neg`, `-counter`, `-round`, `-terms`) — `TestNegotiationOverMTLS`
 - [x] `Status().Negotiations` + console Negotiations panel; 4 `neg-*` evals v2 fixtures exercising accept, turn violations, decline/reopen, and the round cap (ADR 0007)
 
+## Federated negotiation + lifecycle completion — done 2026-12-22
+
+- [x] Pending responders: `neg-open` accepts a registered agent ID or a bare `spiffe://` responder; pending identity binds on the responder's first signed offer, capability enforced at bind (ADR 0008) — `TestPendingResponder`, `TestPendingResponderCapability`
+- [x] `neg-relay` wire op + `BoundSession.RelayOffer` + `federation.RelayOffer`: peer coordinators inject responder (card, offer) pairs with the same trust-domain rule as bid relay; cards register on arrival, relays counted in `Status().Federation`, `neg-relay`/`neg-offer` replayed by `Restore` — `TestNegRelayOffer`, `TestFederatedNegRelayOverMTLS`
+- [x] Auction `cancel`: opener/admin-gated retirement of open auctions without settlement (fixes no-bid auctions leaking the open cap); `cancel` audit event replayed; `Client.Cancel`, `agent -op cancel` (ADR 0009) — `TestCancelAuction`, `TestCancelFreesOpenCap`
+- [x] 3 evals v2 fixtures: `cancel-empty-auction`, `neg-pending-responder`, `neg-open-unregistered-counterparty` — 19 v2 fixtures total
+
 ## Queued — needs decisions
 
 - [ ] Live LLM baseline execution (adapter ready; needs `OPENAI_API_KEY` + optional `SWARMNET_LLM_BASE`/`SWARMNET_LLM_MODEL`)

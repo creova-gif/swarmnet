@@ -1,0 +1,10 @@
+{
+  "id": "neg-open-unregistered-counterparty",
+  "note": "A responder that is neither a registered agent ID nor a well-formed SPIFFE ID is rejected at open — typo safety is preserved while SPIFFE-opened pending responders are allowed.",
+  "agents": [{"cost": 5}],
+  "ops": [
+    {"op": "neg-open", "agent": 0, "counter": 1, "expect_error": "ErrUnregistered"},
+    {"op": "neg-open", "agent": 0, "counter_spiffe": "spiffe://swarmnet/ghost", "capability": "bid"},
+    {"op": "neg-decline", "agent": 0}
+  ]
+}

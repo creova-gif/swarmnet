@@ -2,6 +2,7 @@ package auction
 
 import (
 	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"testing"
 
@@ -195,5 +196,119 @@ func TestNegotiationRestore(t *testing.T) {
 	got := st.Negotiations[0]
 	if got.State != "agreed" || got.Rounds != 2 || got.Agreement == nil || got.Agreement.Price != 80 {
 		t.Fatalf("restored negotiation = %+v", got)
+	}
+}
+
+// A negotiation opened toward a bare SPIFFE ID has a pending responder:
+// the agent identity binds on its first offer, which must come from a
+// card in that SPIFFE identity.
+func TestPendingResponder(t *testing.T) {
+	c := NewCoordinator(audit.New())
+	privs, agents := registerFleet(t, c, 2)
+	sa := c.Session("spiffe://swarmnet/a0")
+
+	// a1 is registered but we open toward its SPIFFE — pending bind.
+	if err := sa.OpenNegotiation("n1", "spiffe://swarmnet/a1", "bid"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Offer(offerFor(t, "n1", agents[0], 0, 100, privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	sb := c.Session("spiffe://swarmnet/a1")
+	if err := sb.Offer(offerFor(t, "n1", agents[1], 1, 85, privs[1])); err != nil {
+		t.Fatal(err)
+	}
+	st := c.Status()
+	if len(st.Negotiations) != 1 || st.Negotiations[0].Responder != agents[1] {
+		t.Fatalf("responder not bound: %+v", st.Negotiations)
+	}
+	ag, err := sa.Accept("n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ag.ResponderID != agents[1] {
+		t.Fatalf("agreement responder = %q", ag.ResponderID)
+	}
+}
+
+// A pending responder whose card lacks the required capability is
+// rejected at bind time, not at open time.
+func TestPendingResponderCapability(t *testing.T) {
+	c := NewCoordinator(audit.New())
+	privs, agents := registerFleet(t, c, 2)
+	sa := c.Session("spiffe://swarmnet/a0")
+	// agent with no "translate" capability
+	_, priv2, _ := ed25519.GenerateKey(rand.Reader)
+	card := a2a.CapabilityCard{AgentID: "x0", SPIFFEID: "spiffe://swarmnet/x0", Capabilities: []string{"summarize"}}
+	card.Sign(priv2)
+	if err := c.Register(card); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.OpenNegotiation("n1", "spiffe://swarmnet/x0", "translate"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Offer(offerFor(t, "n1", agents[0], 0, 100, privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	sx := c.Session("spiffe://swarmnet/x0")
+	o := &a2a.Offer{NegotiationID: "n1", Round: 1, AgentID: "x0", Price: 90}
+	o.Sign(priv2)
+	if err := sx.Offer(o); !errors.Is(err, ErrMissingCapability) {
+		t.Fatalf("want ErrMissingCapability, got %v", err)
+	}
+}
+
+// Federated offer relay: a peer coordinator injects the responder's card
+// + signed offer into a pending negotiation; the card registers on
+// arrival and the offer binds the responder identity.
+func TestNegRelayOffer(t *testing.T) {
+	c := NewCoordinator(audit.New(), WithFederatedPeers("spiffe://org-b/coord-b"))
+	privs, agents := registerFleet(t, c, 1)
+	sa := c.Session("spiffe://swarmnet/a0")
+
+	if err := sa.OpenNegotiation("n1", "spiffe://org-b/b0", "bid"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Offer(offerFor(t, "n1", agents[0], 0, 100, privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	// The responder's card+offer arrive via the peer session — b0 never
+	// registered on this coordinator.
+	_, privB, _ := ed25519.GenerateKey(rand.Reader)
+	cardB := a2a.CapabilityCard{AgentID: "b0", SPIFFEID: "spiffe://org-b/b0", Capabilities: []string{"bid"}}
+	cardB.Sign(privB)
+	o := &a2a.Offer{NegotiationID: "n1", Round: 1, AgentID: "b0", Price: 85}
+	o.Sign(privB)
+	peerSess := c.Session("spiffe://org-b/coord-b")
+	if err := peerSess.RelayOffer(NegOfferEntry{Card: cardB, Offer: o}); err != nil {
+		t.Fatal(err)
+	}
+	st := c.Status()
+	if st.Negotiations[0].Responder != "b0" {
+		t.Fatalf("responder not bound via relay: %+v", st.Negotiations[0])
+	}
+	if st.Federation.Peers[0].Relays != 1 {
+		t.Fatalf("relay not counted: %+v", st.Federation)
+	}
+	ag, err := sa.Accept("n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ag.ResponderID != "b0" || ag.Price != 85 {
+		t.Fatalf("bad agreement: %+v", ag)
+	}
+	// A peer may not inject offers for the wrong domain.
+	_, privC, _ := ed25519.GenerateKey(rand.Reader)
+	cardC := a2a.CapabilityCard{AgentID: "c0", SPIFFEID: "spiffe://org-c/c0", Capabilities: []string{"bid"}}
+	cardC.Sign(privC)
+	o2 := &a2a.Offer{NegotiationID: "n1", Round: 2, AgentID: "c0", Price: 1}
+	o2.Sign(privC)
+	if err := peerSess.RelayOffer(NegOfferEntry{Card: cardC, Offer: o2}); !errors.Is(err, ErrBadSPIFFE) && !errors.Is(err, ErrNegNotOpen) {
+		t.Fatalf("cross-domain relay should fail, got %v", err)
+	}
+	// Non-peer sessions cannot relay.
+	agentSess := c.Session("spiffe://swarmnet/a0")
+	if err := agentSess.RelayOffer(NegOfferEntry{Card: cardB, Offer: o}); !errors.Is(err, ErrNotPeer) {
+		t.Fatalf("want ErrNotPeer, got %v", err)
 	}
 }

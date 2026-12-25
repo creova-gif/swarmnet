@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/creova-gif/swarmnet/pkg/a2a"
 	"github.com/creova-gif/swarmnet/pkg/audit"
@@ -25,6 +26,7 @@ type AuctionInfo struct {
 	ID         string               `json:"id"`
 	Capability string               `json:"capability"`
 	Opener     string               `json:"opener"`
+	Deadline   *time.Time           `json:"deadline,omitempty"`
 	Commits    int                  `json:"commits"`
 	Reveals    int                  `json:"reveals"`
 	Closed     bool                 `json:"closed"`
@@ -58,6 +60,7 @@ type NegotiationInfo struct {
 	State      string         `json:"state"` // open|agreed|declined|expired
 	Rounds     int            `json:"rounds"`
 	Standing   *float64       `json:"standing_price,omitempty"`
+	Deadline   *time.Time     `json:"deadline,omitempty"`
 	Agreement  *a2a.Agreement `json:"agreement,omitempty"`
 }
 
@@ -85,10 +88,16 @@ func (c *Coordinator) Status() Status {
 		})
 	}
 	for id, req := range c.open {
+		var deadline *time.Time
+		if dl := c.deadlines[id]; dl > 0 {
+			t := time.Unix(0, dl)
+			deadline = &t
+		}
 		st.Auctions = append(st.Auctions, AuctionInfo{
 			ID:         id,
 			Capability: req,
 			Opener:     c.openers[id],
+			Deadline:   deadline,
 			Commits:    len(c.commits[id]),
 			Reveals:    len(c.reveals[id]),
 			Closed:     c.closed[id],
@@ -96,6 +105,11 @@ func (c *Coordinator) Status() Status {
 		})
 	}
 	for id, n := range c.negotiations {
+		var deadline *time.Time
+		if n.deadline > 0 {
+			t := time.Unix(0, n.deadline)
+			deadline = &t
+		}
 		info := NegotiationInfo{
 			ID:         id,
 			Initiator:  n.initiator,
@@ -104,6 +118,7 @@ func (c *Coordinator) Status() Status {
 			Capability: n.capability,
 			State:      n.state.String(),
 			Rounds:     n.offers,
+			Deadline:   deadline,
 			Agreement:  n.agreement,
 		}
 		if n.standing != nil {
@@ -148,8 +163,11 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 			c.cards[card.AgentID] = card
 			c.spiffes[card.SPIFFEID] = card.AgentID
 		case "open":
-			parts := strings.SplitN(string(ev.Payload), "|", 3)
-			if len(parts) != 3 {
+			// Payload: id|capability|opener[|deadline] — the optional
+			// deadline field predates auction TTL (3-part payloads
+			// decode with deadline 0).
+			parts := strings.SplitN(string(ev.Payload), "|", 4)
+			if len(parts) < 3 {
 				continue
 			}
 			c.open[parts[0]] = parts[1]
@@ -157,15 +175,31 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 			// Mirror openAuction's reopen semantics: a re-opened auction
 			// starts fresh, so earlier rounds' state is dropped.
 			delete(c.closed, parts[0])
+			delete(c.expired, parts[0])
 			delete(c.commits, parts[0])
 			delete(c.reveals, parts[0])
 			delete(c.results, parts[0])
+			delete(c.deadlines, parts[0])
+			if len(parts) == 4 {
+				if dl, err := strconv.ParseInt(parts[3], 10, 64); err == nil && dl > 0 {
+					c.deadlines[parts[0]] = dl
+				}
+			}
+		case "expire":
+			id := string(ev.Payload)
+			delete(c.open, id)
+			delete(c.openers, id)
+			delete(c.commits, id)
+			delete(c.reveals, id)
+			delete(c.deadlines, id)
+			c.expired[id] = true
 		case "cancel":
 			id := string(ev.Payload)
 			delete(c.open, id)
 			delete(c.openers, id)
 			delete(c.commits, id)
 			delete(c.reveals, id)
+			delete(c.deadlines, id)
 		case "commit":
 			id, agent, commit, ok := parseCommit(ev.Payload)
 			if !ok {

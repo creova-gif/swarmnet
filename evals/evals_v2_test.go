@@ -73,6 +73,7 @@ var errByName = map[string]error{
 	"ErrNoBids":            auction.ErrNoBids,
 	"ErrAuctionNotOpen":    auction.ErrAuctionNotOpen,
 	"ErrAuctionClosed":     auction.ErrAuctionClosed,
+	"ErrAuctionExpired":    auction.ErrAuctionExpired,
 	"ErrDuplicateCommit":   auction.ErrDuplicateCommit,
 	"ErrDuplicateReveal":   auction.ErrDuplicateReveal,
 	"ErrMissingCapability": auction.ErrMissingCapability,
@@ -239,7 +240,7 @@ func TestEdgeCaseFixturesV2(t *testing.T) {
 					sess := c.Session(spiffes[o.Agent])
 					checkErr(t, sess.Decline(negID(o)), o.ExpectErr)
 				case "open":
-					checkErr(t, c.Open(auctionOf(o), o.Capability), o.ExpectErr)
+					checkErr(t, c.OpenTTL(auctionOf(o), o.Capability, time.Duration(o.TTLNanos)), o.ExpectErr)
 				case "commit":
 					b := bidFor(o)
 					checkErr(t, c.Commit(auctionOf(o), b.AgentID, b.Commitment()), o.ExpectErr)

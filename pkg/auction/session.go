@@ -2,6 +2,7 @@ package auction
 
 import (
 	"errors"
+	"time"
 
 	"github.com/creova-gif/swarmnet/pkg/a2a"
 )
@@ -34,6 +35,12 @@ func (c *Coordinator) peerOf(agentID string) (string, bool) {
 // peer (or an admin) may later close it.
 func (s *BoundSession) Open(auctionID, requiredCapability string) error {
 	return s.c.openAuction(auctionID, requiredCapability, s.peer)
+}
+
+// OpenTTL is Open with a per-auction TTL override (0 = coordinator
+// default): the auction expires if it is still open at the deadline.
+func (s *BoundSession) OpenTTL(auctionID, requiredCapability string, ttl time.Duration) error {
+	return s.c.openAuctionTTL(auctionID, requiredCapability, s.peer, ttl)
 }
 
 // Close settles an auction. Wire-opened auctions may only be closed by the

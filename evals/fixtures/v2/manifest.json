@@ -25,6 +25,7 @@
     "cancel-empty-auction.json",
     "neg-pending-responder.json",
     "neg-open-unregistered-counterparty.json",
-    "neg-ttl-expired.json"
+    "neg-ttl-expired.json",
+    "auction-ttl-expired.json"
   ]
 }

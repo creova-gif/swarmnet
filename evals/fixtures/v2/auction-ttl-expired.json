@@ -1,0 +1,22 @@
+{
+  "id": "auction-ttl-expired",
+  "note": "An auction opened with a 1-nanosecond TTL is already dead: the next commit lands past the deadline and returns ErrAuctionExpired.",
+  "agents": [
+    {
+      "cost": 5
+    }
+  ],
+  "ops": [
+    {
+      "op": "open",
+      "auction": "a-ttl",
+      "ttl_nanos": 1
+    },
+    {
+      "op": "commit",
+      "agent": 0,
+      "auction": "a-ttl",
+      "expect_error": "ErrAuctionExpired"
+    }
+  ]
+}

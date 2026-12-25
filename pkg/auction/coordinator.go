@@ -30,20 +30,23 @@ var (
 	ErrRateLimited       = errors.New("auction: agent rate limit exceeded")
 	ErrReputation        = errors.New("auction: agent reputation below threshold")
 	ErrNotAdmin          = errors.New("auction: identity is not an authorized admin")
+	ErrAuctionExpired    = errors.New("auction: auction deadline passed")
 )
 
 type Coordinator struct {
-	mu      sync.Mutex
-	Log     *audit.Log
-	cards   map[string]a2a.CapabilityCard
-	spiffes map[string]string // SPIFFE ID -> agent ID (uniqueness)
-	open    map[string]string // auctionID -> required capability
-	closed  map[string]bool
-	commits map[string]map[string][32]byte
-	reveals map[string]map[string]*a2a.TaskBid
-	results map[string]*a2a.ConsensusResult // settled outcomes, keyed by auctionID
-	maxBids int                             // per-auction bidder cap, 0 = unlimited
-	maxOpen int                             // concurrent open auction cap, 0 = unlimited
+	mu        sync.Mutex
+	Log       *audit.Log
+	cards     map[string]a2a.CapabilityCard
+	spiffes   map[string]string // SPIFFE ID -> agent ID (uniqueness)
+	open      map[string]string // auctionID -> required capability
+	closed    map[string]bool
+	expired   map[string]bool  // retired by deadline (distinct from never-opened)
+	deadlines map[string]int64 // auctionID -> unix-nano expiry; 0/absent = never
+	commits   map[string]map[string][32]byte
+	reveals   map[string]map[string]*a2a.TaskBid
+	results   map[string]*a2a.ConsensusResult // settled outcomes, keyed by auctionID
+	maxBids   int                             // per-auction bidder cap, 0 = unlimited
+	maxOpen   int                             // concurrent open auction cap, 0 = unlimited
 
 	rateOps    int // per-agent op limit within rateWindow, 0 = unlimited
 	rateWindow time.Duration
@@ -64,6 +67,7 @@ type Coordinator struct {
 	negotiations map[string]*negotiation // bilateral offer/counter-offer sessions
 	maxNegRounds int                     // offer cap per negotiation (WithMaxNegRounds)
 	negTTL       time.Duration           // per-negotiation time-to-live, 0 = never (WithNegTTL)
+	auctionTTL   time.Duration           // per-auction time-to-live, 0 = never (WithAuctionTTL)
 	openers      map[string]string       // auctionID → SPIFFE ID that opened it ("" = unbound/in-process)
 	admins       map[string]bool         // SPIFFE IDs allowed to close any auction
 }
@@ -126,6 +130,8 @@ func NewCoordinator(l *audit.Log, opts ...Option) *Coordinator {
 		spiffes:    map[string]string{},
 		open:       map[string]string{},
 		closed:     map[string]bool{},
+		expired:    map[string]bool{},
+		deadlines:  map[string]int64{},
 		commits:    map[string]map[string][32]byte{},
 		reveals:    map[string]map[string]*a2a.TaskBid{},
 		results:    map[string]*a2a.ConsensusResult{},
@@ -165,14 +171,31 @@ func (c *Coordinator) Register(card a2a.CapabilityCard) error {
 	return nil
 }
 
+// WithAuctionTTL sets a wall-clock time-to-live for open auctions: an
+// auction that stays open past its deadline expires — commits and
+// reveals are dropped and the open-auction slot is freed (ADR 0011). A
+// settled auction is terminal and never expires. 0 disables expiry.
+func WithAuctionTTL(d time.Duration) Option {
+	return func(c *Coordinator) { c.auctionTTL = d }
+}
+
 // Open declares an auction and the capability bidders must hold. The
 // unbound form is for in-process callers; over the wire use
 // BoundSession.Open so the opener's identity is recorded.
 func (c *Coordinator) Open(auctionID, requiredCapability string) error {
-	return c.openAuction(auctionID, requiredCapability, "")
+	return c.openAuctionTTL(auctionID, requiredCapability, "", c.auctionTTL)
+}
+
+// OpenTTL is Open with a per-auction TTL override (0 = coordinator default).
+func (c *Coordinator) OpenTTL(auctionID, requiredCapability string, ttl time.Duration) error {
+	return c.openAuctionTTL(auctionID, requiredCapability, "", ttl)
 }
 
 func (c *Coordinator) openAuction(auctionID, requiredCapability, opener string) error {
+	return c.openAuctionTTL(auctionID, requiredCapability, opener, c.auctionTTL)
+}
+
+func (c *Coordinator) openAuctionTTL(auctionID, requiredCapability, opener string, ttl time.Duration) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, dup := c.open[auctionID]; dup && !c.closed[auctionID] {
@@ -198,8 +221,61 @@ func (c *Coordinator) openAuction(auctionID, requiredCapability, opener string) 
 	c.open[auctionID] = requiredCapability
 	c.openers[auctionID] = opener
 	delete(c.closed, auctionID)
-	c.Log.Append("open", []byte(auctionID+"|"+requiredCapability+"|"+opener))
+	delete(c.expired, auctionID)
+	var deadline int64
+	if ttl > 0 {
+		deadline = time.Now().Add(ttl).UnixNano()
+		c.deadlines[auctionID] = deadline
+	} else {
+		delete(c.deadlines, auctionID)
+	}
+	c.Log.Append("open", []byte(fmt.Sprintf("%s|%s|%s|%d", auctionID, requiredCapability, opener, deadline)))
 	return nil
+}
+
+// touchExpireAuction retires an open auction whose deadline has passed —
+// commits, reveals, and the opener record are dropped, the open-cap slot
+// is freed, and the transition is audit-logged for replay. Callers must
+// hold c.mu.
+func (c *Coordinator) touchExpireAuction(auctionID string) {
+	if c.closed[auctionID] {
+		return // settled auctions are terminal — deadlines do not apply
+	}
+	dl, ok := c.deadlines[auctionID]
+	if !ok || dl == 0 || time.Now().UnixNano() <= dl {
+		return
+	}
+	c.expireAuction(auctionID)
+}
+
+func (c *Coordinator) expireAuction(auctionID string) {
+	delete(c.open, auctionID)
+	delete(c.openers, auctionID)
+	delete(c.commits, auctionID)
+	delete(c.reveals, auctionID)
+	delete(c.deadlines, auctionID)
+	c.expired[auctionID] = true
+	c.Log.Append("expire", []byte(auctionID))
+}
+
+// SweepAuctions expires every open auction past its deadline — the
+// proactive complement to touch-expire, so un-bid auctions do not wait
+// for an op to retire them. Returns the number expired.
+func (c *Coordinator) SweepAuctions() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	expired := 0
+	for id := range c.open {
+		if c.closed[id] {
+			continue
+		}
+		dl, ok := c.deadlines[id]
+		if ok && dl > 0 && time.Now().UnixNano() > dl {
+			c.expireAuction(id)
+			expired++
+		}
+	}
+	return expired
 }
 
 // Cancel retires an open auction without settlement — the escape hatch for
@@ -210,7 +286,11 @@ func (c *Coordinator) openAuction(auctionID, requiredCapability, opener string) 
 func (c *Coordinator) Cancel(auctionID string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.touchExpireAuction(auctionID)
 	if _, ok := c.open[auctionID]; !ok {
+		if c.expired[auctionID] {
+			return ErrAuctionExpired
+		}
 		return ErrAuctionNotOpen
 	}
 	if c.closed[auctionID] {
@@ -220,6 +300,7 @@ func (c *Coordinator) Cancel(auctionID string) error {
 	delete(c.openers, auctionID)
 	delete(c.commits, auctionID)
 	delete(c.reveals, auctionID)
+	delete(c.deadlines, auctionID)
 	c.Log.Append("cancel", []byte(auctionID))
 	return nil
 }
@@ -241,8 +322,12 @@ func (c *Coordinator) Commit(auctionID, agentID string, commit [32]byte) error {
 	if !ok {
 		return ErrUnregistered
 	}
+	c.touchExpireAuction(auctionID)
 	req, ok := c.open[auctionID]
 	if !ok {
+		if c.expired[auctionID] {
+			return ErrAuctionExpired
+		}
 		return ErrAuctionNotOpen
 	}
 	if c.closed[auctionID] {
@@ -278,8 +363,12 @@ func (c *Coordinator) Reveal(bid *a2a.TaskBid) error {
 	if !ok {
 		return ErrUnregistered
 	}
+	c.touchExpireAuction(bid.AuctionID)
 	req, ok := c.open[bid.AuctionID]
 	if !ok {
+		if c.expired[bid.AuctionID] {
+			return ErrAuctionExpired
+		}
 		return ErrAuctionNotOpen
 	}
 	if c.closed[bid.AuctionID] {
@@ -318,7 +407,11 @@ func (c *Coordinator) Reveal(bid *a2a.TaskBid) error {
 func (c *Coordinator) Close(auctionID string) (*a2a.ConsensusResult, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.touchExpireAuction(auctionID)
 	if _, ok := c.open[auctionID]; !ok {
+		if c.expired[auctionID] {
+			return nil, ErrAuctionExpired
+		}
 		return nil, ErrAuctionNotOpen
 	}
 	if c.closed[auctionID] {

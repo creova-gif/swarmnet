@@ -128,7 +128,7 @@ func (s *Server) handle(raw net.Conn) {
 			}
 			enc.Encode(reply{OK: true, Peer: peer})
 		case "open":
-			if err := sess.Open(req.Auction, req.Capability); err != nil {
+			if err := sess.OpenTTL(req.Auction, req.Capability, time.Duration(req.TTL)); err != nil {
 				fail(err)
 				continue
 			}

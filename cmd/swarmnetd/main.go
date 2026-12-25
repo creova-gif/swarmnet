@@ -40,6 +40,7 @@ func main() {
 	peers := flag.String("peers", "", "federated peers as spiffe@addr pairs, comma-separated (e.g. spiffe://swarmnet/coordinator-b@127.0.0.1:8444); outbound targets also authorized inbound")
 	acceptPeers := flag.String("accept-peers", "", "additional SPIFFE IDs authorized as federated peers for inbound ops only (relay, rep, peers) — never dialed, comma-separated")
 	negTTL := flag.Duration("neg-ttl", 0, "negotiation time-to-live: open negotiations expire after this (0 = never); swept every 30s")
+	auctionTTL := flag.Duration("auction-ttl", 0, "auction time-to-live: open auctions expire after this (0 = never); swept every 30s")
 	peerInterval := flag.Duration("peer-interval", 30*time.Second, "federation push interval (bid relay + reputation snapshot + peer gossip)")
 	admins := flag.String("admins", "", "admin SPIFFE IDs allowed to open/close any auction, comma-separated")
 	trustDomain := flag.String("trust-domain", "", "restrict registration to this SPIFFE trust domain (empty = accept any)")
@@ -153,6 +154,7 @@ func main() {
 		auction.WithAdmins(adminIDs...),
 		auction.WithTrustDomain(*trustDomain),
 		auction.WithNegTTL(*negTTL),
+		auction.WithAuctionTTL(*auctionTTL),
 	)
 	if alog.Len() > 0 {
 		if err := coord.Restore(alog); err != nil {
@@ -218,11 +220,14 @@ func main() {
 		fmt.Printf("federating with %d peer(s) every %s\n", len(peerSet.List()), *peerInterval)
 	}
 
-	if *negTTL > 0 {
+	if *negTTL > 0 || *auctionTTL > 0 {
 		go func() {
 			for range time.Tick(30 * time.Second) {
 				if n := coord.SweepNegotiations(); n > 0 {
 					log.Printf("expired %d negotiation(s)", n)
+				}
+				if n := coord.SweepAuctions(); n > 0 {
+					log.Printf("expired %d auction(s)", n)
 				}
 			}
 		}()

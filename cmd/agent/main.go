@@ -36,7 +36,7 @@ func main() {
 	counter := flag.String("counter", "", "counterparty agent ID (neg-open)")
 	terms := flag.String("terms", "", "offer terms, free-form (neg-offer)")
 	host := flag.String("host", "", "hosting coordinator SPIFFE ID (neg-out/neg-pull)")
-	negTTLFlag := flag.Duration("neg-ttl", 0, "per-negotiation TTL override (neg-open)")
+	ttlFlag := flag.Duration("ttl", 0, "per-object TTL override (open/neg-open)")
 	round := flag.Int("round", 0, "offer round, coordinator-assigned sequence (neg-offer)")
 	flag.Parse()
 	if *spiffe == "" || *agent == "" {
@@ -83,7 +83,7 @@ func main() {
 		}
 		out["peer"] = peer
 	case "open":
-		if err := cl.Open(*auction, *capability); err != nil {
+		if err := cl.OpenTTL(*auction, *capability, *ttlFlag); err != nil {
 			log.Fatal(err)
 		}
 		out["auction"] = *auction
@@ -129,7 +129,7 @@ func main() {
 		}
 		out["peer"] = *peerID
 	case "neg-open":
-		if err := cl.OpenNegotiationTTL(*neg, *counter, *capability, *negTTLFlag); err != nil {
+		if err := cl.OpenNegotiationTTL(*neg, *counter, *capability, *ttlFlag); err != nil {
 			log.Fatal(err)
 		}
 		out["neg"] = *neg

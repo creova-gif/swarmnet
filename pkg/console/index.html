@@ -55,7 +55,7 @@
   <section>
     <h2>Auctions</h2>
     <table><thead><tr>
-      <th>id</th><th class="num">commits</th><th class="num">reveals</th><th>winner</th><th class="num">clearing</th>
+      <th>id</th><th class="num">commits</th><th class="num">reveals</th><th>winner</th><th class="num">clearing</th><th>deadline</th>
     </tr></thead><tbody id="auctions"></tbody></table>
     <div class="empty" id="auctions-empty" hidden>no auctions</div>
   </section>
@@ -111,7 +111,8 @@ function render(st, evs) {
     return `<tr><td>${esc(a.id)}${a.closed ? '' : ' <span class="tag">live</span>'}</td>` +
       `<td class="num">${a.commits}</td><td class="num">${a.reveals}</td>` +
       `<td class="win">${r ? esc(r.WinnerID) : '—'}</td>` +
-      `<td class="num">${r ? r.ClearingPrice.toFixed(2) : '—'}</td></tr>`;
+      `<td class="num">${r ? r.ClearingPrice.toFixed(2) : '—'}</td>` +
+      `<td>${a.deadline ? esc(new Date(a.deadline).toLocaleTimeString()) : '—'}</td></tr>`;
   }).join('');
   $('auctions-empty').hidden = auctions.length > 0;
 

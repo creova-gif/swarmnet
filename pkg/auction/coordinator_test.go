@@ -759,7 +759,9 @@ func TestPeerRotation(t *testing.T) {
 	}
 
 	// Replay: grant then revoke leaves the peer unauthorized.
-	c2 := NewCoordinator(audit.New())
+	// The restored coordinator appends to the same log it replayed —
+	// the daemon's real restore pattern.
+	c2 := NewCoordinator(l)
 	if err := c2.Restore(l); err != nil {
 		t.Fatal(err)
 	}
@@ -901,5 +903,120 @@ func TestCancelFreesOpenCap(t *testing.T) {
 	}
 	if err := c.Open("cap2", ""); err != nil {
 		t.Fatalf("cancel did not free cap: %v", err)
+	}
+}
+
+// An auction past its deadline expires on the next op touching it:
+// commits and reveals are dropped, the open-cap slot is freed, and the
+// ID may be reopened as a fresh round. The deadline is recorded in the
+// open audit record so replay reproduces it (ADR 0011).
+func TestAuctionTTL(t *testing.T) {
+	c, privs := setup(t, 2)
+	if err := c.OpenTTL("a-ttl", "", 25*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	st := c.Status()
+	if st.Auctions[0].Deadline == nil {
+		t.Fatal("status: deadline not exposed")
+	}
+	time.Sleep(40 * time.Millisecond)
+	bid := bidFor(t, "a-ttl", "a0", 7, privs[0])
+	if err := c.Commit("a-ttl", bid.AgentID, bid.Commitment()); !errors.Is(err, ErrAuctionExpired) {
+		t.Fatalf("commit past deadline: want ErrAuctionExpired, got %v", err)
+	}
+	for _, a := range c.Status().Auctions {
+		if a.ID == "a-ttl" {
+			t.Fatalf("expired auction still listed: %+v", a)
+		}
+	}
+	if _, err := c.Close("a-ttl"); !errors.Is(err, ErrAuctionExpired) {
+		t.Fatalf("close past deadline: want ErrAuctionExpired, got %v", err)
+	}
+
+	// Expired IDs reopen as a fresh round — same as cancel semantics.
+	if err := c.Open("a-ttl", ""); err != nil {
+		t.Fatalf("reopen after expiry: %v", err)
+	}
+
+	// Sweep retires silent auctions without waiting for a touch.
+	if err := c.OpenTTL("a-sweep", "", 10*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if n := c.SweepAuctions(); n != 1 {
+		t.Fatalf("swept %d, want 1", n)
+	}
+	if err := c.Cancel("a-sweep"); !errors.Is(err, ErrAuctionExpired) {
+		t.Fatalf("cancel swept auction: want ErrAuctionExpired, got %v", err)
+	}
+}
+
+// The coordinator-default TTL applies to Open; settled auctions are
+// terminal and never expire.
+func TestAuctionTTLDefaultAndSettled(t *testing.T) {
+	c := NewCoordinator(audit.New(), WithAuctionTTL(15*time.Millisecond))
+	ps, _ := registerFleet(t, c, 2)
+	if err := c.Open("a-dflt", ""); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(25 * time.Millisecond)
+	if err := c.Commit("a-dflt", "a0", [32]byte{1}); !errors.Is(err, ErrAuctionExpired) {
+		t.Fatalf("default TTL: want ErrAuctionExpired, got %v", err)
+	}
+	// A settled auction outlives its deadline — results are terminal.
+	if err := c.OpenTTL("a-settle", "", 30*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	b := bidFor(t, "a-settle", "a0", 5, ps[0])
+	if err := c.Commit("a-settle", b.AgentID, b.Commitment()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Reveal(b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Close("a-settle"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(40 * time.Millisecond)
+	if n := c.SweepAuctions(); n != 0 {
+		t.Fatalf("settled auction swept: %d", n)
+	}
+	if _, err := c.Close("a-settle"); !errors.Is(err, ErrAuctionClosed) {
+		t.Fatalf("settled close: want ErrAuctionClosed, got %v", err)
+	}
+}
+
+// The deadline rides in the open audit record, so a restored coordinator
+// expires the same auctions at the same instant — and a replayed
+// expire event keeps the auction retired.
+func TestAuctionTTLRestore(t *testing.T) {
+	l := audit.New()
+	c := NewCoordinator(l, WithAuctionTTL(15*time.Millisecond))
+	registerFleet(t, c, 1)
+	if err := c.Open("a-1", ""); err != nil {
+		t.Fatal(err)
+	}
+	// The restored coordinator appends to the same log it replayed —
+	// the daemon's real restore pattern.
+	c2 := NewCoordinator(l)
+	if err := c2.Restore(l); err != nil {
+		t.Fatal(err)
+	}
+	st := c2.Status()
+	if len(st.Auctions) != 1 || st.Auctions[0].Deadline == nil {
+		t.Fatalf("restored deadline missing: %+v", st.Auctions)
+	}
+	time.Sleep(25 * time.Millisecond)
+	if err := c2.Commit("a-1", "a0", [32]byte{2}); !errors.Is(err, ErrAuctionExpired) {
+		t.Fatalf("restored expiry: want ErrAuctionExpired, got %v", err)
+	}
+	// The expire transition itself replays: a second restore sees the
+	// auction as expired, not open.
+	c3 := NewCoordinator(audit.New())
+	if err := c3.Restore(l); err != nil {
+		t.Fatal(err)
+	}
+	if err := c3.Commit("a-1", "a0", [32]byte{3}); !errors.Is(err, ErrAuctionExpired) {
+		t.Fatalf("replayed expire: want ErrAuctionExpired, got %v", err)
 	}
 }

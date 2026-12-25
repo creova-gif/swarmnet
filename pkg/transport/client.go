@@ -74,9 +74,15 @@ func (c *Client) Register(card a2a.CapabilityCard) (string, error) {
 	return r.Peer, err
 }
 
-func (c *Client) Open(auctionID, capability string) error {
-	_, err := c.call(request{Op: "open", Auction: auctionID, Capability: capability})
+// OpenTTL declares an auction with a per-auction TTL override
+// (0 uses the coordinator default, which may itself be unlimited).
+func (c *Client) OpenTTL(auctionID, capability string, ttl time.Duration) error {
+	_, err := c.call(request{Op: "open", Auction: auctionID, Capability: capability, TTL: int64(ttl)})
 	return err
+}
+
+func (c *Client) Open(auctionID, capability string) error {
+	return c.OpenTTL(auctionID, capability, 0)
 }
 
 func (c *Client) Commit(auctionID, agentID string, commit [32]byte) error {

@@ -80,6 +80,8 @@ operation is bound to the transport-authenticated identity. For
 production, pass `-spire-socket` to `swarmnetd`/`agent` to source SVIDs
 from a SPIRE agent's workload API — rotation applies per handshake, and
 the workload's SPIFFE ID comes from the issued SVID (ADR 0012).
+`scripts/spire-smoke/run.sh` verifies this path live against real
+spire-server/agent containers (docker required).
 
 See `docs/THREAT_MODEL.md` for the security model and `docs/adr/` for design
 decisions.

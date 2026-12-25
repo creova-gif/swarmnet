@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Live SPIRE smoke harness
+- `scripts/spire-smoke/run.sh`: repeatable live verification for ADR 0012 —
+  spire-server + spire-agent 1.16.1 containers, `unix:path` workload
+  attestation, full negotiate→agree→settle loop over SPIRE-issued SVIDs
+- `swarmnetd` startup line no longer claims a dev CA on the SPIRE path
+
 ### Negotiation settlement (ADR 0013)
 - `neg-settle` op: an `agreed` negotiation transitions to terminal
   `settled` only after BOTH parties attest execution — a lone attestation

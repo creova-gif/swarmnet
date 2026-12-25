@@ -145,7 +145,9 @@ Queued (tracked in `TASKS.md`, required before M4):
   `swarmnetd`/`agent -spire-socket` source SVIDs from a SPIRE agent via
   `workloadapi.X509Source` with live rotation (transports keep the same
   URI-SAN session binding). Honest-gate remainder: no in-process fake
-  workload API in go-spiffe v2.5.0, so live-agent verification is manual
+  workload API in go-spiffe v2.5.0 — verified live via
+  `scripts/spire-smoke/run.sh` (server+agent 1.16.1 in Docker,
+  unix:path attestation, negotiate→settle over issued SVIDs)
 
 ## Residual Risk & Gates
 

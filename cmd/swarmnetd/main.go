@@ -297,8 +297,12 @@ func main() {
 		ln.Close()
 	}()
 
-	abs, _ := filepath.Abs(*caOut)
-	fmt.Printf("swarmnetd listening on %s (dev CA written to %s)\n", *addr, abs)
+	if spire != nil {
+		fmt.Printf("swarmnetd listening on %s (SVIDs via SPIRE)\n", *addr)
+	} else {
+		abs, _ := filepath.Abs(*caOut)
+		fmt.Printf("swarmnetd listening on %s (dev CA written to %s)\n", *addr, abs)
+	}
 	if err := srv.Serve(ln); err != nil {
 		log.Fatal(err)
 	}

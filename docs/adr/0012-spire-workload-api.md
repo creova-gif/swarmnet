@@ -48,8 +48,10 @@ tests, CI, and local smoke runs is unchanged.
 - Automated coverage is adapter-level (`TestSPIRESourceBadSocket`,
   `TestNewServerTLSConfigInjection`): there is no in-process fake
   workload API in go-spiffe v2.5.0, so end-to-end SVID issuance is
-  verified live against a real SPIRE agent — recorded as a pending
-  honest-gate item, mirroring the manual courier smoke precedent.
+  verified live: `scripts/spire-smoke/run.sh` stands up real
+  spire-server + spire-agent 1.16.1 containers with `unix:path`
+  workload attestation and runs the full negotiate→agree→settle loop
+  over SPIRE-issued SVIDs (2026-12-25).
 
 ## Alternatives
 

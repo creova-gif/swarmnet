@@ -100,7 +100,7 @@ moats:
     evaluation_methodology: "Automated security/invariant test suite and threat-model control coverage"
     benchmark_baseline: "Unverified startup MVP"
     acceptance_threshold: "100% critical/high STRIDE mitigations covered by automated tests"
-    latest_verified_result: "synthetic tier: 100% of named STRIDE mitigations covered by automated tests or CI gates — mTLS SVID attestation, identity-bound sessions, commit-reveal integrity, audit-chain verification + reconstruction, equivocation nullification, fuzzed decode path (872k execs), tenant isolation, reputation decay/federation, auction/negotiation TTL expiry, secret-scan + ee-removal CI steps, SPIRE workload-API issuance adapter (ADR 0012; live-agent run pending) (2026-12-24)"
+    latest_verified_result: "synthetic tier: 100% of named STRIDE mitigations covered by automated tests or CI gates — mTLS SVID attestation, identity-bound sessions, commit-reveal integrity, audit-chain verification + reconstruction, equivocation nullification, fuzzed decode path (872k execs), tenant isolation, reputation decay/federation, auction/negotiation TTL expiry, secret-scan + ee-removal CI steps, SPIRE workload-API issuance adapter (ADR 0012) verified live: spire-server+agent 1.16.1, unix:path attestation, negotiate→settle over issued SVIDs (2026-12-25)"
     evidence_references:
       - "docs/THREAT_MODEL.md"
       - "SECURITY.md"

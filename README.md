@@ -102,6 +102,10 @@ go run ./cmd/agent ... -op neg-offer -neg deal-1 -round 1 -price 85
 
 # agent-0 accepts the standing offer → signed Agreement
 go run ./cmd/agent ... -op neg-accept -neg deal-1
+
+# after delivery: each party attests execution → deal settles
+go run ./cmd/agent ... -op neg-settle -neg deal-1   # from agent-0
+go run ./cmd/agent ... -op neg-settle -neg deal-1   # from agent-1
 ```
 
 The coordinator enforces strict turn alternation and verifies every

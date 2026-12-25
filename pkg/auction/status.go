@@ -62,6 +62,9 @@ type NegotiationInfo struct {
 	Standing   *float64       `json:"standing_price,omitempty"`
 	Deadline   *time.Time     `json:"deadline,omitempty"`
 	Agreement  *a2a.Agreement `json:"agreement,omitempty"`
+	// SettledBy lists the party SPIFFE IDs that have attested execution;
+	// state flips to "settled" once both parties attest.
+	SettledBy []string `json:"settled_by,omitempty"`
 }
 
 // Status is a point-in-time snapshot of coordinator state.
@@ -120,6 +123,11 @@ func (c *Coordinator) Status() Status {
 			Rounds:     n.offers,
 			Deadline:   deadline,
 			Agreement:  n.agreement,
+		}
+		for _, peer := range n.peers {
+			if n.attested[peer] {
+				info.SettledBy = append(info.SettledBy, peer)
+			}
 		}
 		if n.standing != nil {
 			p := n.standing.Price
@@ -311,6 +319,21 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 			}
 			if n := c.negotiations[parts[0]]; n != nil {
 				n.state = negDeclined
+			}
+		case "neg-settle":
+			parts := strings.Split(string(ev.Payload), "|")
+			if len(parts) != 2 {
+				continue
+			}
+			if n := c.negotiations[parts[0]]; n != nil {
+				sp := parts[1]
+				if n.attested == nil {
+					n.attested = map[string]bool{}
+				}
+				n.attested[sp] = true
+				if n.state == negAgreed && n.attested[n.peers[0]] && n.attested[n.peers[1]] {
+					n.state = negSettled
+				}
 			}
 		case "neg-expire":
 			if n := c.negotiations[string(ev.Payload)]; n != nil {

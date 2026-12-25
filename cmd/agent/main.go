@@ -186,6 +186,11 @@ func main() {
 			log.Fatal(err)
 		}
 		out["neg"] = *neg
+	case "neg-settle":
+		if err := cl.SettleNegotiation(*neg); err != nil {
+			log.Fatal(err)
+		}
+		out["neg"] = *neg
 	case "neg-out":
 		o := &a2a.Offer{
 			NegotiationID: *neg,

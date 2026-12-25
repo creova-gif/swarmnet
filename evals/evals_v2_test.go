@@ -239,6 +239,9 @@ func TestEdgeCaseFixturesV2(t *testing.T) {
 				case "neg-decline":
 					sess := c.Session(spiffes[o.Agent])
 					checkErr(t, sess.Decline(negID(o)), o.ExpectErr)
+				case "neg-settle":
+					sess := c.Session(spiffes[o.Agent])
+					checkErr(t, sess.Settle(negID(o)), o.ExpectErr)
 				case "open":
 					checkErr(t, c.OpenTTL(auctionOf(o), o.Capability, time.Duration(o.TTLNanos)), o.ExpectErr)
 				case "commit":

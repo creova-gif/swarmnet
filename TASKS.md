@@ -61,7 +61,8 @@
 
 - [x] `a2a.Offer`/`a2a.Agreement`: signed, round-pinned offers (price + opaque terms) and terminal agreements
 - [x] `pkg/auction/negotiation.go`: offer/counter-offer sessions between two registered agents — strict turn alternation (`ErrNotYourTurn`), party gating (`ErrNotParty`), forged-sig penalty (`ErrBadOfferSig`), `WithMaxNegRounds` expiry (default 32), reopen-after-terminal resets; all transitions audit-logged and replayed by `Restore` — `TestNegotiation*`
-- [x] `neg-open`/`neg-offer`/`neg-accept`/`neg-decline` wire ops + `Client` methods + `agent -op neg-*` (`-neg`, `-counter`, `-round`, `-terms`) — `TestNegotiationOverMTLS`
+- [x] `neg-open`/`neg-offer`/`neg-accept`/`neg-decline`/`neg-settle` wire ops + `Client` methods + `agent -op neg-*` (`-neg`, `-counter`, `-round`, `-terms`) — `TestNegotiationOverMTLS`
+- [x] Dual-attestation settlement: `agreed → settled` only after both parties attest; lone attestation = dispute evidence (ADR 0013)
 - [x] `Status().Negotiations` + console Negotiations panel; 4 `neg-*` evals v2 fixtures exercising accept, turn violations, decline/reopen, and the round cap (ADR 0007)
 
 ## Federated negotiation + lifecycle completion — done 2026-12-22

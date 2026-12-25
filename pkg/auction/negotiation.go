@@ -26,6 +26,7 @@ const (
 	negAgreed
 	negDeclined
 	negExpired
+	negSettled
 )
 
 func (s negState) String() string {
@@ -36,6 +37,8 @@ func (s negState) String() string {
 		return "declined"
 	case negExpired:
 		return "expired"
+	case negSettled:
+		return "settled"
 	default:
 		return "open"
 	}
@@ -55,7 +58,8 @@ type negotiation struct {
 	offers     int
 	standing   *a2a.Offer
 	agreement  *a2a.Agreement
-	deadline   int64 // unix-nano expiry; 0 = never (WithNegTTL)
+	attested   map[string]bool // peer SPIFFE -> execution attested
+	deadline   int64           // unix-nano expiry; 0 = never (WithNegTTL)
 }
 
 // WithMaxNegRounds caps the number of signed offers per negotiation before
@@ -285,6 +289,36 @@ func (c *Coordinator) decline(peer, id string) error {
 	return nil
 }
 
+// settle records the calling party's execution attestation for an agreed
+// negotiation. The negotiation transitions agreed -> settled only once
+// BOTH parties have attested — a lone attestation stays visible in
+// status as evidence in a dispute (one side claims done, the other
+// hasn't confirmed). Terminal: a settled negotiation accepts no further
+// transitions.
+func (c *Coordinator) settle(peer, id string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n, ok := c.negotiations[id]
+	if !ok || n.state != negAgreed {
+		return ErrNegNotOpen
+	}
+	if peer != n.peers[0] && peer != n.peers[1] {
+		return ErrNotParty
+	}
+	if n.attested == nil {
+		n.attested = map[string]bool{}
+	}
+	if n.attested[peer] {
+		return nil // idempotent re-attestation
+	}
+	n.attested[peer] = true
+	if n.attested[n.peers[0]] && n.attested[n.peers[1]] {
+		n.state = negSettled
+	}
+	c.Log.Append("neg-settle", []byte(fmt.Sprintf("%s|%s", id, peer)))
+	return nil
+}
+
 // BoundSession negotiation ops — every op binds to the transport-attested
 // SPIFFE identity, so only the two parties can act on their negotiation.
 
@@ -317,6 +351,12 @@ func (s *BoundSession) Accept(id string) (*a2a.Agreement, error) {
 // Decline walks away from the negotiation with no agreement.
 func (s *BoundSession) Decline(id string) error {
 	return s.c.decline(s.peer, id)
+}
+
+// Settle attests that this party has executed its side of the agreement.
+// The negotiation settles once both parties attest.
+func (s *BoundSession) Settle(id string) error {
+	return s.c.settle(s.peer, id)
 }
 
 // OutboundOffer validates an offer this session's agent wants forwarded

@@ -46,6 +46,7 @@ append-only audit log. Covers `pkg/` (core) and `ee/` (governance boundary).
 | No-bid auctions permanently exhaust the open cap | DoS | TB1 | `cancel` retires open auctions without settlement — opener/admin gated, audit-logged (`ErrAuctionClosed` on settled) | `TestCancelAuction`, `cancel-empty-auction` fixture |
 | Agent snoops a remote negotiation's standing price via home-coord proxy | Info disclosure | TB2 | `neg-pull` returns the `NegotiationInfo` only to session identities in the negotiation's `peers` pair (`ErrNotParty`); host resolved from `PeerSet` + `DialExpect` | `TestFederatedNegCourierOverMTLS` |
 | Agent lodges a forged offer for remote forwarding | Tampering | TB1 | `neg-out` verifies the signature against the locally registered card before forwarding (`ErrBadOfferSig` + reputation penalty); host re-verifies at `neg-relay` | `TestOutboundOffer` |
+| Party unilaterally claims an agreement executed | Repudiation | TB1 | `neg-settle` requires dual attestation — state flips only after BOTH parties attest; a lone attestation stays in `SettledBy` and the audit log as evidence | `TestNegotiationSettle`, `neg-settle` fixture |
 | Ops/console endpoints leak coordinator state | Info disclosure | ops | Read-only, unauthenticated by design — operator MUST bind to localhost or front with an auth proxy; no write ops exposed | `TestConsoleEndpoints` |
 
 ## Coverage Status

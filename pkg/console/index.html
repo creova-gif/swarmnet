@@ -120,7 +120,7 @@ function render(st, evs) {
   $('negs').innerHTML = negs.map(n => {
     const ag = n.agreement;
     const price = ag ? ag.Price : (n.standing_price != null ? n.standing_price : null);
-    const tag = n.state === 'agreed' ? 'result' : (n.state === 'open' ? '' : 'penalty');
+    const tag = (n.state === 'agreed' || n.state === 'settled') ? 'result' : (n.state === 'open' ? '' : 'penalty');
     return `<tr><td>${esc(n.id)}</td><td>${esc(n.initiator)} ↔ ${esc(n.responder)}</td>` +
       `<td><span class="tag ${tag}">${esc(n.state)}</span></td>` +
       `<td class="num">${n.rounds}</td><td class="num">${price != null ? price.toFixed(2) : '—'}</td>` +

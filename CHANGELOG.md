@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Negotiation settlement (ADR 0013)
+- `neg-settle` op: an `agreed` negotiation transitions to terminal
+  `settled` only after BOTH parties attest execution — a lone attestation
+  is recorded and exposed via `NegotiationInfo.SettledBy` as dispute
+  evidence
+- Party-gated (`ErrNotParty`), agreed-gated (`ErrNegNotOpen`), idempotent;
+  `neg-settle` audit events replayed by `Restore`
+- `BoundSession.Settle`, `Client.SettleNegotiation`,
+  `agent -op neg-settle -neg <id>`; console renders `settled`
+- 22 v2 evals fixtures (`neg-settle`); `TestNegotiationSettle` +
+  `TestNegotiationSettleRestore`
+
 ## [0.6.0] - 2026-12-24
 
 ### Added

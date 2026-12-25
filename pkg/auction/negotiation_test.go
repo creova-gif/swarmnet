@@ -392,3 +392,123 @@ func TestNegotiationTTL(t *testing.T) {
 		}
 	}
 }
+
+// Settlement: an agreed negotiation transitions to settled only after
+// BOTH parties attest execution. Unilateral attestation is recorded and
+// visible in status but the state stays "agreed" — evidence in a
+// dispute. Settle is party-gated, requires the agreed state, is
+// idempotent per party, and is terminal once both attest.
+func TestNegotiationSettle(t *testing.T) {
+	c := NewCoordinator(audit.New())
+	privs, agents := registerFleet(t, c, 3)
+	sa := c.Session("spiffe://swarmnet/a0")
+	sb := c.Session("spiffe://swarmnet/a1")
+	outsider := c.Session("spiffe://swarmnet/a2")
+
+	if err := sa.OpenNegotiation("n1", agents[1], "bid"); err != nil {
+		t.Fatal(err)
+	}
+	// Settle before agreement is rejected.
+	if err := sa.Settle("n1"); !errors.Is(err, ErrNegNotOpen) {
+		t.Fatalf("settle pre-agreement: %v, want ErrNegNotOpen", err)
+	}
+	if err := sa.Offer(offerFor(t, "n1", agents[0], 0, 100, privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sb.Accept("n1"); err != nil {
+		t.Fatal(err)
+	}
+	// Non-party can't attest.
+	if err := outsider.Settle("n1"); !errors.Is(err, ErrNotParty) {
+		t.Fatalf("outsider settle: %v, want ErrNotParty", err)
+	}
+	// First attestation records but doesn't settle.
+	if err := sb.Settle("n1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := negStateOf(t, c, "n1"); got != "agreed" {
+		t.Fatalf("after one attestation state = %q, want agreed", got)
+	}
+	if by := settledBy(t, c, "n1"); len(by) != 1 || by[0] != "spiffe://swarmnet/a1" {
+		t.Fatalf("settled_by = %v", by)
+	}
+	// Idempotent re-attestation.
+	if err := sb.Settle("n1"); err != nil {
+		t.Fatal(err)
+	}
+	// Second attestation settles.
+	if err := sa.Settle("n1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := negStateOf(t, c, "n1"); got != "settled" {
+		t.Fatalf("state = %q, want settled", got)
+	}
+	// Terminal: further settle and offers rejected.
+	if err := sa.Settle("n1"); !errors.Is(err, ErrNegNotOpen) {
+		t.Fatalf("settle post-settlement: %v, want ErrNegNotOpen", err)
+	}
+	if err := sb.Offer(offerFor(t, "n1", agents[1], 1, 80, privs[1])); !errors.Is(err, ErrNegNotOpen) {
+		t.Fatalf("post-settlement offer: %v, want ErrNegNotOpen", err)
+	}
+}
+
+// Attestations survive a crash: replaying the audit log reconstructs
+// the attestation set and the settled state.
+func TestNegotiationSettleRestore(t *testing.T) {
+	log := audit.New()
+	c := NewCoordinator(log)
+	privs, agents := registerFleet(t, c, 2)
+	sa := c.Session("spiffe://swarmnet/a0")
+	sb := c.Session("spiffe://swarmnet/a1")
+
+	if err := sa.OpenNegotiation("n1", agents[1], "bid"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Offer(offerFor(t, "n1", agents[0], 0, 100, privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sb.Accept("n1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sb.Settle("n1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Settle("n1"); err != nil {
+		t.Fatal(err)
+	}
+
+	c2 := NewCoordinator(audit.New())
+	if err := c2.Restore(log); err != nil {
+		t.Fatal(err)
+	}
+	if got := negStateOf(t, c2, "n1"); got != "settled" {
+		t.Fatalf("restored state = %q, want settled", got)
+	}
+	if by := settledBy(t, c2, "n1"); len(by) != 2 {
+		t.Fatalf("restored settled_by = %v", by)
+	}
+}
+
+func negStateOf(t *testing.T, c *Coordinator, id string) string {
+	t.Helper()
+	st := c.Status()
+	for _, n := range st.Negotiations {
+		if n.ID == id {
+			return n.State
+		}
+	}
+	t.Fatalf("negotiation %s not in status", id)
+	return ""
+}
+
+func settledBy(t *testing.T, c *Coordinator, id string) []string {
+	t.Helper()
+	st := c.Status()
+	for _, n := range st.Negotiations {
+		if n.ID == id {
+			return n.SettledBy
+		}
+	}
+	t.Fatalf("negotiation %s not in status", id)
+	return nil
+}

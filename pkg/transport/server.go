@@ -238,6 +238,12 @@ func (s *Server) handle(raw net.Conn) {
 				continue
 			}
 			enc.Encode(reply{OK: true})
+		case "neg-settle":
+			if err := sess.Settle(req.Neg); err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true})
 		case "neg-out":
 			if s.NegOutHandler == nil {
 				fail(errors.New("neg-out unsupported"))

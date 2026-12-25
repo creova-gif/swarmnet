@@ -199,6 +199,13 @@ func (c *Client) Decline(id string) error {
 	return err
 }
 
+// SettleNegotiation attests that this session's agent has executed its
+// side of an agreed negotiation. It settles once both parties attest.
+func (c *Client) SettleNegotiation(id string) error {
+	_, err := c.call(request{Op: "neg-settle", Neg: id})
+	return err
+}
+
 // Status fetches a coordinator state snapshot (agents, auctions, results).
 func (c *Client) Status() (*auction.Status, error) {
 	r, err := c.call(request{Op: "status"})

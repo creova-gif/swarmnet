@@ -76,8 +76,12 @@ Writes `latest-laboratory.json` — the live-API result is tagged
 `laboratory`, never `production`.
 
 Agents connect over mutual TLS presenting a SPIFFE SVID; every protocol
-operation is bound to the transport-authenticated identity. See
-`docs/THREAT_MODEL.md` for the security model and `docs/adr/` for design
+operation is bound to the transport-authenticated identity. For
+production, pass `-spire-socket` to `swarmnetd`/`agent` to source SVIDs
+from a SPIRE agent's workload API — rotation applies per handshake, and
+the workload's SPIFFE ID comes from the issued SVID (ADR 0012).
+
+See `docs/THREAT_MODEL.md` for the security model and `docs/adr/` for design
 decisions.
 
 ## Negotiation

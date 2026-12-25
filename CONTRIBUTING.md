@@ -2,7 +2,9 @@
 
 ## Development setup
 
-Go 1.23+, no external dependencies — the core is stdlib-only:
+Go 1.23+, near-zero dependencies — the core is stdlib-only except
+`pkg/transport/spire.go`, which uses `go-spiffe/v2` for SPIRE-issued
+SVIDs (ADR 0012). Any new dependency needs an ADR before the PR:
 
 ```sh
 go vet ./... && go test -race ./...

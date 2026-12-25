@@ -7,10 +7,10 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -36,6 +36,7 @@ func main() {
 	keyOut := flag.String("ca-key-out", "", "dev only: also write the CA private key PEM so agents can self-issue SVIDs")
 	caIn := flag.String("ca", "", "dev only: load an existing CA cert PEM instead of minting (pair with -ca-key for shared-CA federation)")
 	caKeyIn := flag.String("ca-key", "", "dev only: CA private key PEM matching -ca")
+	spireSocket := flag.String("spire-socket", "", "SPIRE agent workload API socket (e.g. /tmp/spire-agent/public/api.sock): issue+rotate SVIDs via SPIRE instead of the dev CA")
 	spiffeID := flag.String("spiffe", "spiffe://swarmnet/coordinator", "this coordinator's SPIFFE ID")
 	peers := flag.String("peers", "", "federated peers as spiffe@addr pairs, comma-separated (e.g. spiffe://swarmnet/coordinator-b@127.0.0.1:8444); outbound targets also authorized inbound")
 	acceptPeers := flag.String("accept-peers", "", "additional SPIFFE IDs authorized as federated peers for inbound ops only (relay, rep, peers) — never dialed, comma-separated")
@@ -50,8 +51,32 @@ func main() {
 	consoleAddr := flag.String("console", "", "console HTTP address for the live dashboard (e.g. :9090); empty = disabled")
 	flag.Parse()
 
+	var srvCfg *tls.Config
+	var dialCfg *tls.Config
+	var spire *transport.SPIRESource
+	if *spireSocket != "" {
+		var err error
+		spire, err = transport.NewSPIRESource(context.Background(), *spireSocket)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer spire.Close()
+		issued, err := spire.SPIFFEID()
+		if err != nil {
+			log.Fatal(err)
+		}
+		if *spiffeID == "" || *spiffeID == "spiffe://swarmnet/coordinator" {
+			spiffeID = &issued
+		} else if *spiffeID != issued {
+			log.Fatalf("-spiffe %s does not match the SPIRE-issued SVID %s", *spiffeID, issued)
+		}
+		srvCfg = spire.ServerTLSConfig()
+		dialCfg = spire.ClientTLSConfig()
+		fmt.Printf("SPIRE: serving as %s\n", *spiffeID)
+	}
+
 	var ca *transport.DevCA
-	if *caIn != "" {
+	if spire == nil && *caIn != "" {
 		certPEM, err := os.ReadFile(*caIn)
 		if err != nil {
 			log.Fatal(err)
@@ -64,29 +89,39 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-	} else {
+	} else if spire == nil {
 		var err error
 		ca, err = transport.NewDevCA()
 		if err != nil {
 			log.Fatal(err)
 		}
 	}
-	cert, err := ca.Issue(*spiffeID, "localhost", "swarmnet.test")
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err := os.WriteFile(*caOut, ca.CertPEM(), 0o600); err != nil {
-		log.Fatal(err)
-	}
-	if *keyOut != "" {
-		kp, err := ca.KeyPEM()
+	var cert tls.Certificate
+	if spire == nil {
+		var err error
+		cert, err = ca.Issue(*spiffeID, "localhost", "swarmnet.test")
 		if err != nil {
 			log.Fatal(err)
 		}
-		if err := os.WriteFile(*keyOut, kp, 0o600); err != nil {
+		if err := os.WriteFile(*caOut, ca.CertPEM(), 0o600); err != nil {
 			log.Fatal(err)
 		}
-		fmt.Fprintln(os.Stderr, "warning: dev CA key written — anyone holding it can mint SVIDs; dev use only")
+		if *keyOut != "" {
+			kp, err := ca.KeyPEM()
+			if err != nil {
+				log.Fatal(err)
+			}
+			if err := os.WriteFile(*keyOut, kp, 0o600); err != nil {
+				log.Fatal(err)
+			}
+			fmt.Fprintln(os.Stderr, "warning: dev CA key written — anyone holding it can mint SVIDs; dev use only")
+		}
+		srvCfg = transport.ServerConfig(ca.Pool, cert)
+		dialCfg = &tls.Config{
+			Certificates: []tls.Certificate{cert},
+			RootCAs:      ca.Pool,
+			ServerName:   "swarmnet.test",
+		}
 	}
 
 	alog := audit.New()
@@ -162,7 +197,7 @@ func main() {
 		}
 		fmt.Printf("restored coordinator state (%d agents)\n", len(coord.Status().Agents))
 	}
-	srv := transport.NewServer(coord, ca.Pool, cert)
+	srv := transport.NewServerTLS(coord, srvCfg)
 	srv.SnapshotHandler = federation.SnapshotHandler(coord)
 	srv.PeersHandler = federation.PeerListHandler(coord.IsPeer, peerSet)
 	// Cross-coordinator negotiation courier: local agents lodge signed
@@ -174,11 +209,7 @@ func main() {
 		if !ok {
 			return fmt.Errorf("unknown negotiation host %s", host)
 		}
-		cli, err := transport.DialExpect(addr, host, &tls.Config{
-			Certificates: []tls.Certificate{cert},
-			RootCAs:      ca.Pool,
-			ServerName:   "swarmnet.test",
-		})
+		cli, err := transport.DialExpect(addr, host, dialCfg)
 		if err != nil {
 			return err
 		}
@@ -190,11 +221,7 @@ func main() {
 		if !ok {
 			return nil, fmt.Errorf("unknown negotiation host %s", host)
 		}
-		cli, err := transport.DialExpect(addr, host, &tls.Config{
-			Certificates: []tls.Certificate{cert},
-			RootCAs:      ca.Pool,
-			ServerName:   "swarmnet.test",
-		})
+		cli, err := transport.DialExpect(addr, host, dialCfg)
 		if err != nil {
 			return nil, err
 		}
@@ -216,7 +243,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		go federate(coord, cert, ca.Pool, *spiffeID, coordKey, peerSet, *peerInterval)
+		go federate(coord, dialCfg, *spiffeID, coordKey, peerSet, *peerInterval)
 		fmt.Printf("federating with %d peer(s) every %s\n", len(peerSet.List()), *peerInterval)
 	}
 
@@ -289,16 +316,12 @@ func main() {
 // Best-effort: a peer being down or refusing is logged and retried next
 // interval. Discovered peers are outbound targets only; inbound relay
 // authorization always stays operator-configured.
-func federate(coord *auction.Coordinator, cert tls.Certificate, pool *x509.CertPool,
+func federate(coord *auction.Coordinator, dialCfg *tls.Config,
 	selfSPIFFE string, coordKey ed25519.PrivateKey, peerSet *federation.PeerSet, interval time.Duration) {
 	tick := func() {
 		for _, p := range peerSet.List() {
 			id, addr, _ := strings.Cut(p, "@")
-			cli, err := transport.DialExpect(addr, id, &tls.Config{
-				Certificates: []tls.Certificate{cert},
-				RootCAs:      pool,
-				ServerName:   "swarmnet.test",
-			})
+			cli, err := transport.DialExpect(addr, id, dialCfg)
 			if err != nil {
 				log.Printf("federation %s: dial: %v", addr, err)
 				continue

@@ -88,4 +88,4 @@
 ## Queued — needs decisions
 
 - [ ] Live LLM baseline execution (adapter ready; needs `OPENAI_API_KEY` + optional `SWARMNET_LLM_BASE`/`SWARMNET_LLM_MODEL`)
-- [ ] SPIRE/go-spiffe workload API integration for production SVID issuance + rotation (docs/THREAT_MODEL.md TB1/TB2) — first non-stdlib dep, needs approval
+- [x] SPIRE/go-spiffe workload API integration for production SVID issuance + rotation (ADR 0012) — `pkg/transport.SPIRESource` wraps `workloadapi.X509Source` (live rotation per handshake); `-spire-socket` on `swarmnetd`/`agent`, SVID-derived identity, `NewServerTLS` config seam, `ClientTLSConfigFor` handshake-time peer authorization — `TestSPIRESourceBadSocket`, `TestNewServerTLSConfigInjection`; live-agent smoke pending

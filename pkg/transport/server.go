@@ -45,6 +45,13 @@ func NewServer(coord *auction.Coordinator, ca *x509.CertPool, cert tls.Certifica
 	return &Server{Coord: coord, cfg: ServerConfig(ca, cert)}
 }
 
+// NewServerTLS returns a Server with a caller-built TLS config — the
+// entry point for SPIRE-backed configs (SPIRESource.ServerTLSConfig),
+// which carry their own rotation source rather than a static cert.
+func NewServerTLS(coord *auction.Coordinator, cfg *tls.Config) *Server {
+	return &Server{Coord: coord, cfg: cfg}
+}
+
 // Config returns the server's TLS configuration for callers that manage their
 // own listener lifecycle.
 func (s *Server) Config() *tls.Config { return s.cfg }

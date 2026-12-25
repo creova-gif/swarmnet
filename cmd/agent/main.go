@@ -6,6 +6,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
@@ -24,6 +25,7 @@ func main() {
 	caCert := flag.String("ca-cert", "ca.pem", "dev CA cert PEM")
 	caKey := flag.String("ca-key", "", "dev CA key PEM (for self-issuing the SVID)")
 	serverName := flag.String("server-name", "swarmnet.test", "TLS server name")
+	spireSocket := flag.String("spire-socket", "", "SPIRE agent workload API socket: use the SPIRE-issued SVID instead of self-issuing from -ca-key")
 	spiffe := flag.String("spiffe", "", "agent SPIFFE ID, e.g. spiffe://swarmnet/agent-0 (required)")
 	agent := flag.String("agent", "", "agent ID (required)")
 	capability := flag.String("capability", "bid", "advertised capability")
@@ -39,29 +41,54 @@ func main() {
 	ttlFlag := flag.Duration("ttl", 0, "per-object TTL override (open/neg-open)")
 	round := flag.Int("round", 0, "offer round, coordinator-assigned sequence (neg-offer)")
 	flag.Parse()
-	if *spiffe == "" || *agent == "" {
-		log.Fatal("-spiffe and -agent are required")
+	if *agent == "" {
+		log.Fatal("-agent is required")
 	}
 
-	certPEM, err := os.ReadFile(*caCert)
-	if err != nil {
-		log.Fatal(err)
-	}
-	keyPEM, err := os.ReadFile(*caKey)
-	if err != nil {
-		log.Fatalf("dev mode needs -ca-key (%v)", err)
-	}
-	ca, err := transport.LoadDevCA(certPEM, keyPEM)
-	if err != nil {
-		log.Fatal(err)
-	}
-	cert, err := ca.Issue(*spiffe)
-	if err != nil {
-		log.Fatal(err)
-	}
-	cl, err := transport.Dial(*addr, transport.ClientConfig(ca.Pool, cert, *serverName))
-	if err != nil {
-		log.Fatal(err)
+	var cl *transport.Client
+	if *spireSocket != "" {
+		src, err := transport.NewSPIRESource(context.Background(), *spireSocket)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer src.Close()
+		issued, err := src.SPIFFEID()
+		if err != nil {
+			log.Fatal(err)
+		}
+		if *spiffe == "" {
+			*spiffe = issued
+		} else if *spiffe != issued {
+			log.Fatalf("-spiffe %s does not match the SPIRE-issued SVID %s", *spiffe, issued)
+		}
+		cl, err = transport.Dial(*addr, src.ClientTLSConfig())
+		if err != nil {
+			log.Fatal(err)
+		}
+	} else {
+		if *spiffe == "" {
+			log.Fatal("-spiffe is required (or use -spire-socket)")
+		}
+		certPEM, err := os.ReadFile(*caCert)
+		if err != nil {
+			log.Fatal(err)
+		}
+		keyPEM, err := os.ReadFile(*caKey)
+		if err != nil {
+			log.Fatalf("dev mode needs -ca-key (%v)", err)
+		}
+		ca, err := transport.LoadDevCA(certPEM, keyPEM)
+		if err != nil {
+			log.Fatal(err)
+		}
+		cert, err := ca.Issue(*spiffe)
+		if err != nil {
+			log.Fatal(err)
+		}
+		cl, err = transport.Dial(*addr, transport.ClientConfig(ca.Pool, cert, *serverName))
+		if err != nil {
+			log.Fatal(err)
+		}
 	}
 	defer cl.CloseConn()
 

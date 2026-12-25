@@ -140,15 +140,11 @@ Implemented and verified:
 
 Queued (tracked in `TASKS.md`, required before M4):
 
-- SPIRE workload API integration — mTLS binding is implemented and tested
-  with an in-process CA; production deployments should issue SVIDs via SPIRE
-  and rotate them (currently long-lived test certs only)
-- Federated relay hardening — cross-org bidding ships via authorized-peer
-  relays with full cryptographic re-verification (ADR 0004,
-  `TestFederatedRelayOverMTLS`), admin-gated runtime rotation
-  (`grant-peer`/`revoke-peer`, ADR 0006), and per-peer relay accounting in
-  `Status().Federation`; remaining gap is SPIRE-issued SVID rotation, not
-  trust enforcement
+- SPIRE workload API integration — shipped in ADR 0012:
+  `swarmnetd`/`agent -spire-socket` source SVIDs from a SPIRE agent via
+  `workloadapi.X509Source` with live rotation (transports keep the same
+  URI-SAN session binding). Honest-gate remainder: no in-process fake
+  workload API in go-spiffe v2.5.0, so live-agent verification is manual
 
 ## Residual Risk & Gates
 

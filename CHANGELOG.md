@@ -2,14 +2,34 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
 ### Added
 
 - **Negotiation time-to-live** (ADR 0010): `WithNegTTL` coordinator
   default + per-`neg-open` override; absolute deadline recorded in the
   audit log for deterministic replay, touch-expire on ops +
   `swarmnetd -neg-ttl` 30 s sweeper; `Deadline` on `NegotiationInfo`/
-  console; `Client.OpenNegotiationTTL`, `agent -op neg-open -neg-ttl`;
-  `TestNegotiationTTL` + `neg-ttl-expired` fixture (20 v2 fixtures)
+  console; `Client.OpenNegotiationTTL`, `agent -op neg-open -ttl`;
+  `TestNegotiationTTL` + `neg-ttl-expired` fixture
+- **Auction time-to-live** (ADR 0011): `WithAuctionTTL` coordinator
+  default + per-`open` override on the shared `request.TTL` field;
+  deadline in the `open` audit payload (4-field, legacy 3-field decodes
+  as never); expiry retires the auction like `cancel` — bids dropped,
+  open-cap slot freed, `ErrAuctionExpired` on later ops, ID reopenable;
+  settled auctions are terminal and never expire;
+  `swarmnetd -auction-ttl` shares the 30 s sweeper; `Deadline` on
+  `AuctionInfo`; `Client.OpenTTL`, `BoundSession.OpenTTL`,
+  `agent -op open -ttl`; `TestAuctionTTL`{,`DefaultAndSettled`,
+  `Restore`} + `auction-ttl-expired` fixture (21 v2 fixtures)
+- **SPIRE workload API integration** (ADR 0012, first non-stdlib dep —
+  `go-spiffe/v2` v2.5.0 keeps the Go 1.23 floor): `-spire-socket` on
+  `swarmnetd`/`agent` sources SVIDs from a SPIRE agent with live
+  per-handshake rotation; `transport.SPIRESource` produces server/
+  client TLS configs, `NewServerTLS` admits caller-built configs,
+  SVID-derived identity (explicit `-spiffe` mismatches fail at
+  startup); DevCA remains the default for tests and local dev;
+  `TestSPIRESourceBadSocket` + `TestNewServerTLSConfigInjection`
 
 ## [0.5.0] - 2026-12-23
 

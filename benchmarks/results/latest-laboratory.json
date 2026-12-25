@@ -1,0 +1,15 @@
+{
+  "tier": "laboratory",
+  "seed": 42,
+  "agents": 20,
+  "tasks": 100,
+  "baseline": "medgemma:4b",
+  "auction_avg_cost_per_task": 6.650012419837939,
+  "static_avg_cost_per_task": 17.26640907496862,
+  "llm_avg_cost_per_task": 14.32570902616583,
+  "cost_savings_pct": 61.48583998581057,
+  "cost_savings_vs_llm_pct": 53.57987232819173,
+  "dispatch_ns_per_auction": 20425577.1,
+  "award_accuracy": 1,
+  "llm_award_accuracy": 0
+}

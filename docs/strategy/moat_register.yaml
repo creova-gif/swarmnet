@@ -3,14 +3,14 @@
 repo: "swarmnet"
 product_name: "SwarmNet: Open-Core A2A Multi-Agent Auction & Consensus Protocol"
 license_model: "open-core"
-last_audited: "2026-12-15"
+last_audited: "2026-12-25"
 summary: "- **Full Spec:** [SwarmNet: Open-Core A2A Multi-Agent Auction & Consensus Protocol](https://docs.google.com/document/d/11MR0X3KZh7Kog4Wi81cWNHHcgxNgHkQzAeEfN2iIMAE/edit?usp=drivesdk&ouid=110227624285917376281)"
 
 moats:
   - id: "swarmnet-moat-process-power"
     category: "process_power"
     priority: "primary"
-    maturity_gate: "M2"
+    maturity_gate: "M3"
     strategic_objective: "Deliver deterministic, auditable, domain-specialized execution workflows resilient to real-world edge cases."
     competitive_hypothesis: "Generic AI wrappers and manual workflows fail on determinism, exception recovery, and auditability."
     associated_capabilities:
@@ -35,19 +35,21 @@ moats:
     evaluation_methodology: "Reproducible end-to-end accuracy, latency, and failure-recovery benchmarks against manual and generic LLM baselines."
     benchmark_baseline: "Manual workflow / ungrounded frontier LLM wrapper"
     acceptance_threshold: ">=99% deterministic invariant pass rate; zero unlogged state mutations"
-    latest_verified_result: "synthetic tier: go test -race ./... green; 20-agent sim with 30% faulty agents retains 100% correct awards with quorum reached on every task; seeded benchmark (seed=42, 20 agents, 100 tasks): dispatch 1.7ms (<15ms gate), 61.5% cost savings vs static round-robin, 23.9% vs modeled LLM-wrapper baseline, 100% vs 40% award accuracy; edge-case fixture suite green; audit chain verification green (2026-12-12); bilateral negotiation verified over mTLS — signed turn alternation, out-of-turn/forged offers rejected, agreements rebuilt from audit replay (2026-12-22)"
+    latest_verified_result: "synthetic tier: go test -race ./... green; 20-agent sim with 30% faulty agents retains 100% correct awards with quorum reached on every task; seeded benchmark (seed=42, 20 agents, 100 tasks): dispatch 1.7ms (<15ms gate), 61.5% cost savings vs static round-robin, 23.9% vs modeled LLM-wrapper baseline, 100% vs 40% award accuracy; edge-case fixture suite green; audit chain verification green (2026-12-12); bilateral negotiation verified over mTLS — signed turn alternation, out-of-turn/forged offers rejected, agreements rebuilt from audit replay (2026-12-22); laboratory tier: live LLM-wrapper baseline via local Ollama medgemma:4b (temperature 0, reproducible) — auction 6.65 vs LLM 14.33 avg cost/task = 53.6% savings, 100% vs 0% award accuracy, 100 tasks seed 42 (2026-12-25)"
     evidence_references:
       - "pkg/sim/swarm_test.go"
       - "pkg/auction/coordinator_test.go"
       - "pkg/audit/log.go"
       - "benchmarks/"
       - "benchmarks/results/latest-synthetic.json"
+      - "benchmarks/results/latest-laboratory.json"
       - "docs/evaluation/EVALUATION_METHODOLOGY.md"
       - "docs/THREAT_MODEL.md"
     remaining_risks:
       - "Requires real design-partner edge cases to advance from M2 to M3/M4"
-      - "LLM-wrapper baseline is a statistical model, not a live LLM implementation; M3 requires a live baseline or pilot-tier data"
-    next_milestone: "Run benchmark against a live LLM-wrapper baseline, then verify M3 gate"
+      - "Live baseline is medgemma:4b (local, weak domain model); a frontier-model rerun (OPENAI_API_KEY) may narrow the margin — the Vickrey mechanism's cost edge is structural, but M4 evidence should include it"
+      - "Requires real design-partner edge cases to advance from M3 to M4"
+    next_milestone: "Design-partner edge cases + optional frontier-model baseline rerun for M4"
 
   - id: "swarmnet-moat-proprietary-resources"
     category: "proprietary_resources"

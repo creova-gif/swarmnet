@@ -88,5 +88,5 @@
 
 ## Queued — needs decisions
 
-- [ ] Live LLM baseline execution (adapter ready; needs `OPENAI_API_KEY` + optional `SWARMNET_LLM_BASE`/`SWARMNET_LLM_MODEL`)
+- [x] Live LLM baseline executed against local Ollama `medgemma:4b` (OpenAI-compatible endpoint, temperature 0): laboratory tier — 53.6% cost savings vs live LLM, 100% vs 0% award accuracy, 100 tasks seed 42 → `benchmarks/results/latest-laboratory.json` (process-power M3). Frontier-model rerun still possible via `OPENAI_API_KEY`.
 - [x] SPIRE/go-spiffe workload API integration for production SVID issuance + rotation (ADR 0012) — `pkg/transport.SPIRESource` wraps `workloadapi.X509Source` (live rotation per handshake); `-spire-socket` on `swarmnetd`/`agent`, SVID-derived identity, `NewServerTLS` config seam, `ClientTLSConfigFor` handshake-time peer authorization — `TestSPIRESourceBadSocket`, `TestNewServerTLSConfigInjection`; live smoke in `scripts/spire-smoke/run.sh` (spire-server/agent 1.16.1, unix:path attestation, full negotiate→settle loop over issued SVIDs)

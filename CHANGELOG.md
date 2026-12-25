@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Live LLM baseline (process-power M3)
+- `benchmarks -baseline live` executed against local Ollama `medgemma:4b`
+  (OpenAI-compatible endpoint, temperature 0, reproducible): auction
+  6.65 vs LLM 14.33 avg cost/task = 53.6% savings, 100% vs 0% award
+  accuracy, 100 tasks seed 42 → `benchmarks/results/latest-laboratory.json`
+
 ### Live SPIRE smoke harness
 - `scripts/spire-smoke/run.sh`: repeatable live verification for ADR 0012 —
   spire-server + spire-agent 1.16.1 containers, `unix:path` workload

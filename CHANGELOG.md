@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-25
+
 ### Live LLM baseline (process-power M3)
 - `benchmarks -baseline live` executed against local Ollama `medgemma:4b`
   (OpenAI-compatible endpoint, temperature 0, reproducible): auction

@@ -48,6 +48,7 @@ type Coordinator struct {
 	maxBids    int                             // per-auction bidder cap, 0 = unlimited
 	maxOpen    int                             // concurrent open auction cap, 0 = unlimited
 	maxOpenNeg int                             // concurrent live negotiation cap, 0 = unlimited
+	maxAgents  int                             // registered agent cap, 0 = unlimited
 
 	rateOps    int // per-agent op limit within rateWindow, 0 = unlimited
 	rateWindow time.Duration
@@ -81,6 +82,15 @@ func WithMaxBidsPerAuction(n int) Option {
 
 func WithMaxOpenAuctions(n int) Option {
 	return func(c *Coordinator) { c.maxOpen = n }
+}
+
+// WithMaxAgents caps the number of registered agents — a memory bound
+// against register-flooding with freshly minted SPIFFE identities, which
+// the per-agent rate limit can't catch (each new identity gets a fresh
+// budget). Re-registering an existing agent is an update, not a new
+// slot. 0 (default) = unlimited.
+func WithMaxAgents(n int) Option {
+	return func(c *Coordinator) { c.maxAgents = n }
 }
 
 // WithRateLimit caps an agent's commit/reveal operations to n per window.
@@ -164,6 +174,11 @@ func (c *Coordinator) Register(card a2a.CapabilityCard) error {
 	defer c.mu.Unlock()
 	if owner, dup := c.spiffes[card.SPIFFEID]; dup && owner != card.AgentID {
 		return ErrBadSPIFFE
+	}
+	if c.maxAgents > 0 {
+		if _, known := c.cards[card.AgentID]; !known && len(c.cards) >= c.maxAgents {
+			return ErrThrottle
+		}
 	}
 	c.cards[card.AgentID] = card
 	c.spiffes[card.SPIFFEID] = card.AgentID

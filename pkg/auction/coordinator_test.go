@@ -1020,3 +1020,34 @@ func TestAuctionTTLRestore(t *testing.T) {
 		t.Fatalf("replayed expire: want ErrAuctionExpired, got %v", err)
 	}
 }
+
+// Registration is capped by WithMaxAgents: fresh identities are
+// rejected at the cap (register-flooding bypasses per-agent rate
+// limits since each new SPIFFE identity gets a fresh budget), while
+// re-registering an existing agent is an update, not a new slot.
+func TestMaxAgents(t *testing.T) {
+	c := NewCoordinator(audit.New(), WithMaxAgents(2))
+	privs, agents := registerFleet(t, c, 2)
+
+	// A third fresh identity is throttled.
+	_, priv3, _ := ed25519.GenerateKey(rand.Reader)
+	card3 := a2a.CapabilityCard{
+		AgentID:  "a2",
+		SPIFFEID: "spiffe://swarmnet/a2",
+	}
+	card3.Sign(priv3)
+	if err := c.Register(card3); !errors.Is(err, ErrThrottle) {
+		t.Fatalf("third register: %v, want ErrThrottle", err)
+	}
+
+	// Re-registering an existing agent is an update, allowed at cap.
+	card1 := a2a.CapabilityCard{
+		AgentID:      agents[0],
+		SPIFFEID:     "spiffe://swarmnet/" + agents[0],
+		Capabilities: []string{"bid", "store"},
+	}
+	card1.Sign(privs[0])
+	if err := c.Register(card1); err != nil {
+		t.Fatalf("re-register existing: %v", err)
+	}
+}

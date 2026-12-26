@@ -13,6 +13,10 @@
 - `-neg-ttl` deadline now bounds the whole live session — `agreed`
   negotiations that never settle/dispute expire too (ADR 0010
   amendment); `settle`/`dispute` touch-expire like other ops
+- `WithMaxAgents` / `swarmnetd -max-agents`: registration cap — closes
+  register-flooding with freshly minted SPIFFE identities (per-agent
+  rate limits can't catch it: each new identity gets a fresh budget);
+  re-registering an existing agent is an update, not a new slot
 
 ### Negotiation dispute (ADR 0015)
 - `neg-dispute` op: either party of an `agreed` negotiation raises a

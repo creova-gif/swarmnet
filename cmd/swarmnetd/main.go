@@ -42,6 +42,7 @@ func main() {
 	acceptPeers := flag.String("accept-peers", "", "additional SPIFFE IDs authorized as federated peers for inbound ops only (relay, rep, peers) — never dialed, comma-separated")
 	negTTL := flag.Duration("neg-ttl", 0, "negotiation time-to-live: open negotiations expire after this (0 = never); swept every 30s")
 	maxNeg := flag.Int("max-neg", 0, "concurrent live negotiation cap (open or agreed); 0 = unlimited")
+	maxAgents := flag.Int("max-agents", 0, "registered agent cap; 0 = unlimited")
 	auctionTTL := flag.Duration("auction-ttl", 0, "auction time-to-live: open auctions expire after this (0 = never); swept every 30s")
 	peerInterval := flag.Duration("peer-interval", 30*time.Second, "federation push interval (bid relay + reputation snapshot + peer gossip)")
 	admins := flag.String("admins", "", "admin SPIFFE IDs allowed to open/close any auction, comma-separated")
@@ -191,6 +192,7 @@ func main() {
 		auction.WithTrustDomain(*trustDomain),
 		auction.WithNegTTL(*negTTL),
 		auction.WithMaxOpenNegotiations(*maxNeg),
+		auction.WithMaxAgents(*maxAgents),
 		auction.WithAuctionTTL(*auctionTTL),
 	)
 	if alog.Len() > 0 {

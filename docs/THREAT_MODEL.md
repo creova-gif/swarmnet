@@ -28,6 +28,7 @@ append-only audit log. Covers `pkg/` (core) and `ee/` (governance boundary).
 | PII/secrets in logs or CapabilityCard metadata | Info disclosure | TB1–TB4 | Schema-level field restrictions; redaction checks in CI | CI secret scan step |
 | Agent repudiates losing bid / missed task | Repudiation | TB1 | Signed bids + signature-bearing audit trail | `TestNonRepudiation` |
 | Auction flooding / capability-card spam | DoS | TB1 | Rate limits; reputation decay + floor | `TestThrottleLimits`, `TestPerIdentityRateLimit`, `TestReputationDecay` |
+| Register-flooding with fresh SPIFFE identities exhausts memory | DoS | TB1 | `WithMaxAgents` / `-max-agents` caps registered agents — per-agent rate limits can't help (each new identity gets a fresh budget); re-registration is an update, not a new slot | `TestMaxAgents` |
 | Malformed TaskBid crashes coordinator | DoS | TB1 | Strict schema validation; fuzzed decode path | `FuzzTaskBidDecode` |
 | Core feature gated by `ee/` license check | Elevation | TB3 | `ee/` optional; license guard fails open for core | CI ee-removal step |
 | Tenant data crosses boundary in federation | Elevation | TB2 | `WithTrustDomain` pins registration to one SPIFFE trust domain; signed reputation snapshots share worst-case scores cross-coordinator | `TestTenantIsolation`, `TestReputationSnapshotSharing` |

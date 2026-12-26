@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-25
+
 ### Negotiation concurrency cap + live-open guard
 - `WithMaxOpenNegotiations` / `swarmnetd -max-neg`: concurrent live
   (open or agreed) negotiations capped — closes the `neg-open` spam

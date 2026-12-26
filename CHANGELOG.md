@@ -10,6 +10,9 @@
 - Live-duplicate gate: re-`neg-open` on an open or agreed ID is now
   rejected instead of silently resetting the session's state;
   reopening a terminal ID still starts fresh
+- `-neg-ttl` deadline now bounds the whole live session — `agreed`
+  negotiations that never settle/dispute expire too (ADR 0010
+  amendment); `settle`/`dispute` touch-expire like other ops
 
 ### Negotiation dispute (ADR 0015)
 - `neg-dispute` op: either party of an `agreed` negotiation raises a

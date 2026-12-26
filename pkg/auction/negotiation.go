@@ -81,11 +81,12 @@ func WithMaxNegRounds(n int) Option {
 	}
 }
 
-// WithNegTTL sets a wall-clock time-to-live for negotiations: a session
-// that stays open past its deadline expires on the next op touching it
-// or on a SweepNegotiations pass. 0 (default) disables TTL — the round
-// cap still bounds liveness. The deadline is written into the neg-open
-// audit record, so replay is deterministic.
+// WithNegTTL sets a wall-clock time-to-live for negotiations: a live
+// session (open or agreed) past its deadline expires on the next op
+// touching it or on a SweepNegotiations pass — the bound covers both
+// bargaining and pending settlement. 0 (default) disables TTL. The
+// deadline is written into the neg-open audit record, so replay is
+// deterministic.
 func WithNegTTL(d time.Duration) Option {
 	return func(c *Coordinator) { c.negTTL = d }
 }
@@ -173,17 +174,22 @@ func (c *Coordinator) openNegotiation(id, initiator, responder, capability strin
 	return nil
 }
 
-// touchExpire marks an open negotiation expired when its deadline has
-// passed, logging neg-expire for replay. Callers must hold c.mu.
+// touchExpire marks a live negotiation expired when its deadline has
+// passed, logging neg-expire for replay. The deadline bounds the whole
+// session: an open (bargaining) or agreed (pending settlement) session
+// that reaches it lapses — agreed sessions hold coordinator resources
+// and a -max-neg slot, so silent execution must expire too. Callers
+// must hold c.mu.
 func (c *Coordinator) touchExpire(n *negotiation) {
-	if n != nil && n.state == negOpen && n.deadline != 0 && time.Now().UnixNano() > n.deadline {
+	if n != nil && (n.state == negOpen || n.state == negAgreed) && n.deadline != 0 && time.Now().UnixNano() > n.deadline {
 		n.state = negExpired
 		n.standing = nil
 		c.Log.Append("neg-expire", []byte(n.id))
 	}
 }
 
-// SweepNegotiations expires every open negotiation past its deadline —
+// SweepNegotiations expires every live (open or agreed) negotiation past
+// its deadline —
 // the daemon calls this periodically so silent sessions retire without
 // waiting for the next op to touch them. Returns the number expired.
 func (c *Coordinator) SweepNegotiations() int {
@@ -191,7 +197,7 @@ func (c *Coordinator) SweepNegotiations() int {
 	defer c.mu.Unlock()
 	n := 0
 	for _, neg := range c.negotiations {
-		if neg.state == negOpen && neg.deadline != 0 && time.Now().UnixNano() > neg.deadline {
+		if (neg.state == negOpen || neg.state == negAgreed) && neg.deadline != 0 && time.Now().UnixNano() > neg.deadline {
 			neg.state = negExpired
 			neg.standing = nil
 			c.Log.Append("neg-expire", []byte(neg.id))
@@ -336,6 +342,10 @@ func (c *Coordinator) settle(peer, id string, att *a2a.Attestation) error {
 	if !ok || n.state != negAgreed {
 		return ErrNegNotOpen
 	}
+	c.touchExpire(n)
+	if n.state != negAgreed {
+		return ErrNegExpired
+	}
 	if peer != n.peers[0] && peer != n.peers[1] {
 		return ErrNotParty
 	}
@@ -381,6 +391,10 @@ func (c *Coordinator) dispute(peer, id, reason string) error {
 	n, ok := c.negotiations[id]
 	if !ok || n.state != negAgreed {
 		return ErrNegNotOpen
+	}
+	c.touchExpire(n)
+	if n.state != negAgreed {
+		return ErrNegExpired
 	}
 	if peer != n.peers[0] && peer != n.peers[1] {
 		return ErrNotParty

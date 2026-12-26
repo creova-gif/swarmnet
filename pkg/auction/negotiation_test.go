@@ -397,6 +397,28 @@ func TestNegotiationTTL(t *testing.T) {
 			t.Fatalf("n-ttl2 state = %s", info.State)
 		}
 	}
+
+	// The deadline bounds the whole session: an agreed negotiation that
+	// never settles expires too — it holds a -max-neg slot, so silent
+	// execution can't leak it.
+	if err := sa.OpenNegotiationTTL("n-ttl3", agents[1], "bid", 25*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Offer(offerFor(t, "n-ttl3", agents[0], 0, 100, privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sb.Accept("n-ttl3"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(40 * time.Millisecond)
+	if err := sb.Settle("n-ttl3", nil); !errors.Is(err, ErrNegExpired) {
+		t.Fatalf("settle past deadline: want ErrNegExpired, got %v", err)
+	}
+	for _, info := range c.Status().Negotiations {
+		if info.ID == "n-ttl3" && info.State != "expired" {
+			t.Fatalf("n-ttl3 state = %s", info.State)
+		}
+	}
 }
 
 // Settlement: an agreed negotiation transitions to settled only after

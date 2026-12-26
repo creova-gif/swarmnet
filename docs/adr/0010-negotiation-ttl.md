@@ -37,6 +37,16 @@ Expiry fires two ways:
 `NegotiationInfo.Deadline` exposes the deadline through `status` (and
 the console); expiry transitions are audit-logged as `neg-expire`.
 
+## Amendment (post-release)
+
+The deadline now bounds the whole live session — `open` **and** `agreed`
+— not just the bargaining phase. `WithMaxOpenNegotiations` counts both
+states as live, so an agreed-but-never-settled negotiation would
+otherwise hold a slot forever; silent execution is the same leak one
+phase later. `settle`/`dispute` now touch-expire like other ops, and
+`SweepNegotiations` covers `agreed`. Operators needing long execution
+windows set a longer TTL (`-ttl` per open).
+
 ## Consequences
 
 - Negotiations now have two complementary liveness bounds: rounds

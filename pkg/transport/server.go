@@ -89,6 +89,7 @@ type request struct {
 	Neg        string                 `json:"neg,omitempty"`  // negotiation ID
 	Offer      *a2a.Offer             `json:"offer,omitempty"`
 	Attest     *a2a.Attestation       `json:"attestation,omitempty"` // neg-settle: signed execution proof
+	Reason     string                 `json:"reason,omitempty"`      // neg-dispute: contestation reason
 	NegEntry   *auction.NegOfferEntry `json:"negentry,omitempty"`    // neg-relay
 	Host       string                 `json:"host,omitempty"`        // hosting coordinator SPIFFE (neg-out/neg-pull)
 	TTL        int64                  `json:"ttl,omitempty"`         // neg-open: per-negotiation TTL nanoseconds
@@ -241,6 +242,12 @@ func (s *Server) handle(raw net.Conn) {
 			enc.Encode(reply{OK: true})
 		case "neg-settle":
 			if err := sess.Settle(req.Neg, req.Attest); err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true})
+		case "neg-dispute":
+			if err := sess.Dispute(req.Neg, req.Reason); err != nil {
 				fail(err)
 				continue
 			}

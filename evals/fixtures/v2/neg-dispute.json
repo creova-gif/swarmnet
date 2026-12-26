@@ -1,0 +1,77 @@
+{
+  "id": "neg-dispute",
+  "note": "Either party may formally contest an agreed negotiation \u2014 terminal 'disputed' state preserves attestation evidence; outsiders and pre-agreement disputes are rejected.",
+  "agents": [
+    {
+      "cost": 5
+    },
+    {
+      "cost": 7
+    },
+    {
+      "cost": 9
+    }
+  ],
+  "ops": [
+    {
+      "op": "neg-open",
+      "agent": 0,
+      "counter": 1,
+      "capability": "bid"
+    },
+    {
+      "op": "neg-dispute",
+      "agent": 0,
+      "reason": "too early",
+      "expect_error": "ErrNegNotOpen"
+    },
+    {
+      "op": "neg-offer",
+      "agent": 0,
+      "round": 0,
+      "price": 100
+    },
+    {
+      "op": "neg-offer",
+      "agent": 1,
+      "round": 1,
+      "price": 85,
+      "terms": "net-30"
+    },
+    {
+      "op": "neg-accept",
+      "agent": 0,
+      "expect": {
+        "agreement_price": 85
+      }
+    },
+    {
+      "op": "neg-dispute",
+      "agent": 2,
+      "reason": "not my deal",
+      "expect_error": "ErrNotParty"
+    },
+    {
+      "op": "neg-settle",
+      "agent": 1,
+      "signed": true
+    },
+    {
+      "op": "neg-dispute",
+      "agent": 0,
+      "reason": "delivered late"
+    },
+    {
+      "op": "neg-offer",
+      "agent": 1,
+      "round": 2,
+      "price": 80,
+      "expect_error": "ErrNegNotOpen"
+    },
+    {
+      "op": "neg-settle",
+      "agent": 0,
+      "expect_error": "ErrNegNotOpen"
+    }
+  ]
+}

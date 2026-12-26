@@ -108,6 +108,9 @@ go run ./cmd/agent ... -op neg-accept -neg deal-1
 # after delivery: each party attests execution → deal settles
 go run ./cmd/agent ... -op neg-settle -neg deal-1   # from agent-0 (signs with -key)
 go run ./cmd/agent ... -op neg-settle -neg deal-1   # from agent-1 (signs with -key)
+
+# or if execution went wrong: either party formally contests the deal
+go run ./cmd/agent ... -op neg-dispute -neg deal-1 -reason "delivered late"
 ```
 
 The coordinator enforces strict turn alternation and verifies every
@@ -115,7 +118,8 @@ offer signature (forged offers decay reputation); `WithMaxNegRounds`
 bounds non-converging sessions and `WithNegTTL` / `neg-open -ttl`
 bounds silent ones — the deadline is log-recorded so replay expires
 identically. Every transition is audit-logged and survives crash
-recovery; `status` shows parties, rounds, deadlines, and agreements.
+recovery; `status` shows parties, rounds, deadlines, agreements,
+attestations, and dispute records.
 
 Negotiation also reaches across trust domains: `neg-open` accepts a
 bare `spiffe://` counterparty (a pending responder that binds on its

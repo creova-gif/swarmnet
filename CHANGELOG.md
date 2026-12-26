@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Negotiation dispute (ADR 0015)
+- `neg-dispute` op: either party of an `agreed` negotiation raises a
+  terminal `disputed` state with a free-text reason — formalizes the
+  contestation a lone attestation only implied
+- Evidence preserved: `SettledBy`/`Attestations` survive; `DisputedBy`/
+  `DisputeReason` added to `NegotiationInfo`; audit payload hex-encodes
+  the reason for delimiter-safe deterministic replay
+- Party-gated (`ErrNotParty`), agreed-gated (`ErrNegNotOpen`), terminal
+- `BoundSession.Dispute`, `Client.DisputeNegotiation`,
+  `agent -op neg-dispute -neg <id> -reason`; console `disputed` tag
+- `TestNegotiationDispute` + `TestNegotiationDisputeRestore` +
+  `neg-dispute` fixture — 23 v2 fixtures
+
 ## [0.7.0] - 2026-12-25
 
 ### Live LLM baseline (process-power M3)

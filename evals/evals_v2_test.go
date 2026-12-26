@@ -42,6 +42,7 @@ type opSpec struct {
 	Auction       string       `json:"auction"`
 	Neg           string       `json:"neg"`    // negotiation ID (neg-* ops)
 	Signed        bool         `json:"signed"` // sign a settle attestation (neg-settle)
+	Reason        string       `json:"reason"` // contestation reason (neg-dispute)
 	ExpectErr     string       `json:"expect_error"`
 	Expect        *expectBlock `json:"expect"`
 }
@@ -248,6 +249,9 @@ func TestEdgeCaseFixturesV2(t *testing.T) {
 						att.Sign(privs[o.Agent])
 					}
 					checkErr(t, sess.Settle(negID(o), att), o.ExpectErr)
+				case "neg-dispute":
+					sess := c.Session(spiffes[o.Agent])
+					checkErr(t, sess.Dispute(negID(o), o.Reason), o.ExpectErr)
 				case "open":
 					checkErr(t, c.OpenTTL(auctionOf(o), o.Capability, time.Duration(o.TTLNanos)), o.ExpectErr)
 				case "commit":

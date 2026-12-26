@@ -19,7 +19,8 @@ var (
 	ErrNegExpired      = errors.New("auction: negotiation round limit reached")
 )
 
-// negState is the negotiation lifecycle: open → agreed | declined | expired.
+// negState is the negotiation lifecycle:
+// open → agreed → settled | disputed; open → declined | expired.
 type negState int
 
 const (
@@ -28,6 +29,7 @@ const (
 	negDeclined
 	negExpired
 	negSettled
+	negDisputed
 )
 
 func (s negState) String() string {
@@ -40,6 +42,8 @@ func (s negState) String() string {
 		return "expired"
 	case negSettled:
 		return "settled"
+	case negDisputed:
+		return "disputed"
 	default:
 		return "open"
 	}
@@ -61,6 +65,8 @@ type negotiation struct {
 	agreement  *a2a.Agreement
 	attested   map[string]bool             // peer SPIFFE -> execution attested
 	attestSigs map[string]*a2a.Attestation // peer SPIFFE -> signed attestation (portable proof)
+	disputedBy string                      // peer SPIFFE that raised the dispute
+	disputeWhy string                      // contestation reason
 	deadline   int64                       // unix-nano expiry; 0 = never (WithNegTTL)
 }
 
@@ -340,6 +346,29 @@ func (c *Coordinator) settle(peer, id string, att *a2a.Attestation) error {
 	return nil
 }
 
+// dispute records a formal contestation of an agreed negotiation: either
+// party may raise it (typically the one that attested execution and was
+// burned, or the one being claimed against). The state flips to terminal
+// "disputed" — existing attestations remain in the record as evidence.
+// The reason rides the audit payload hex-encoded; resolution is out of
+// scope (off-protocol, e.g. arbitration).
+func (c *Coordinator) dispute(peer, id, reason string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n, ok := c.negotiations[id]
+	if !ok || n.state != negAgreed {
+		return ErrNegNotOpen
+	}
+	if peer != n.peers[0] && peer != n.peers[1] {
+		return ErrNotParty
+	}
+	n.state = negDisputed
+	n.disputedBy = peer
+	n.disputeWhy = reason
+	c.Log.Append("neg-dispute", []byte(fmt.Sprintf("%s|%s|%x", id, peer, reason)))
+	return nil
+}
+
 // BoundSession negotiation ops — every op binds to the transport-attested
 // SPIFFE identity, so only the two parties can act on their negotiation.
 
@@ -379,6 +408,12 @@ func (s *BoundSession) Decline(id string) error {
 // Attestation for portable proof, or nil for a session-bound claim.
 func (s *BoundSession) Settle(id string, att *a2a.Attestation) error {
 	return s.c.settle(s.peer, id, att)
+}
+
+// Dispute formally contests an agreed negotiation — the disagreeing
+// party's standing attestation (if any) stays in the record as evidence.
+func (s *BoundSession) Dispute(id, reason string) error {
+	return s.c.dispute(s.peer, id, reason)
 }
 
 // OutboundOffer validates an offer this session's agent wants forwarded

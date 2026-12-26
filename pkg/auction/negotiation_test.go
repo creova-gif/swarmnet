@@ -522,6 +522,104 @@ func TestNegotiationSettleRestore(t *testing.T) {
 	}
 }
 
+// Dispute: either party may formally contest an agreed negotiation.
+// Terminal — preserves attestation evidence (SettledBy/Attestations),
+// blocks further ops, and replays through Restore.
+func TestNegotiationDispute(t *testing.T) {
+	c := NewCoordinator(audit.New())
+	privs, agents := registerFleet(t, c, 3)
+	sa := c.Session("spiffe://swarmnet/a0")
+	sb := c.Session("spiffe://swarmnet/a1")
+	outsider := c.Session("spiffe://swarmnet/a2")
+
+	if err := sa.OpenNegotiation("n1", agents[1], "bid"); err != nil {
+		t.Fatal(err)
+	}
+	// Dispute before agreement is rejected.
+	if err := sa.Dispute("n1", "premature"); !errors.Is(err, ErrNegNotOpen) {
+		t.Fatalf("dispute pre-agreement: %v, want ErrNegNotOpen", err)
+	}
+	if err := sa.Offer(offerFor(t, "n1", agents[0], 0, 100, privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sb.Accept("n1"); err != nil {
+		t.Fatal(err)
+	}
+	// Non-party can't dispute.
+	if err := outsider.Dispute("n1", "not my deal"); !errors.Is(err, ErrNotParty) {
+		t.Fatalf("outsider dispute: %v, want ErrNotParty", err)
+	}
+	// One party attests, then the other disputes the execution.
+	if err := sb.Settle("n1", attestFor("n1", "spiffe://swarmnet/a1", privs[1])); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Dispute("n1", "delivered late"); err != nil {
+		t.Fatal(err)
+	}
+	if got := negStateOf(t, c, "n1"); got != "disputed" {
+		t.Fatalf("state = %q, want disputed", got)
+	}
+	// Evidence survives: the attestation is still in status.
+	st := c.Status()
+	var info *NegotiationInfo
+	for i := range st.Negotiations {
+		if st.Negotiations[i].ID == "n1" {
+			info = &st.Negotiations[i]
+		}
+	}
+	if info == nil || info.DisputedBy != "spiffe://swarmnet/a0" || info.DisputeReason != "delivered late" {
+		t.Fatalf("dispute info = %+v", info)
+	}
+	if len(info.SettledBy) != 1 || len(info.Attestations) != 1 {
+		t.Fatalf("evidence lost: settled_by=%v attestations=%v", info.SettledBy, info.Attestations)
+	}
+	// Terminal: no further ops.
+	if err := sb.Settle("n1", nil); !errors.Is(err, ErrNegNotOpen) {
+		t.Fatalf("settle post-dispute: %v, want ErrNegNotOpen", err)
+	}
+	if err := sa.Dispute("n1", "again"); !errors.Is(err, ErrNegNotOpen) {
+		t.Fatalf("re-dispute: %v, want ErrNegNotOpen", err)
+	}
+}
+
+// Disputes survive a crash: replay reconstructs the disputed state,
+// the disputing party, and the reason.
+func TestNegotiationDisputeRestore(t *testing.T) {
+	log := audit.New()
+	c := NewCoordinator(log)
+	privs, agents := registerFleet(t, c, 2)
+	sa := c.Session("spiffe://swarmnet/a0")
+	sb := c.Session("spiffe://swarmnet/a1")
+
+	if err := sa.OpenNegotiation("n1", agents[1], "bid"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Offer(offerFor(t, "n1", agents[0], 0, 100, privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sb.Accept("n1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Dispute("n1", "goods never shipped|paid anyway"); err != nil {
+		t.Fatal(err)
+	}
+
+	c2 := NewCoordinator(audit.New())
+	if err := c2.Restore(log); err != nil {
+		t.Fatal(err)
+	}
+	if got := negStateOf(t, c2, "n1"); got != "disputed" {
+		t.Fatalf("restored state = %q, want disputed", got)
+	}
+	for _, n := range c2.Status().Negotiations {
+		if n.ID == "n1" {
+			if n.DisputedBy != "spiffe://swarmnet/a0" || n.DisputeReason != "goods never shipped|paid anyway" {
+				t.Fatalf("restored dispute = %+v", n)
+			}
+		}
+	}
+}
+
 func negStateOf(t *testing.T, c *Coordinator, id string) string {
 	t.Helper()
 	st := c.Status()

@@ -217,6 +217,14 @@ func (c *Client) Status() (*auction.Status, error) {
 	return r.Status, nil
 }
 
+// DisputeNegotiation formally contests an agreed negotiation — terminal,
+// audit-logged, and replayable. The reason is operator-readable evidence
+// for off-protocol resolution.
+func (c *Client) DisputeNegotiation(id, reason string) error {
+	_, err := c.call(request{Op: "neg-dispute", Neg: id, Reason: reason})
+	return err
+}
+
 // Cancel retires an open auction without settlement (opener or admin only).
 func (c *Client) Cancel(auctionID string) error {
 	_, err := c.call(request{Op: "cancel", Auction: auctionID})

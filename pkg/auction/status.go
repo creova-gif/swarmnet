@@ -69,6 +69,10 @@ type NegotiationInfo struct {
 	// Attestations are the signed execution claims — portable proofs a
 	// third party can verify offline against the parties' cards.
 	Attestations []a2a.Attestation `json:"attestations,omitempty"`
+	// DisputedBy/DisputeReason record a formal contestation (state
+	// "disputed"): which party raised it and why.
+	DisputedBy    string `json:"disputed_by,omitempty"`
+	DisputeReason string `json:"dispute_reason,omitempty"`
 }
 
 // Status is a point-in-time snapshot of coordinator state.
@@ -136,6 +140,8 @@ func (c *Coordinator) Status() Status {
 				info.Attestations = append(info.Attestations, *att)
 			}
 		}
+		info.DisputedBy = n.disputedBy
+		info.DisputeReason = n.disputeWhy
 		if n.standing != nil {
 			p := n.standing.Price
 			info.Standing = &p
@@ -348,6 +354,18 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 				}
 				if n.state == negAgreed && n.attested[n.peers[0]] && n.attested[n.peers[1]] {
 					n.state = negSettled
+				}
+			}
+		case "neg-dispute":
+			parts := strings.SplitN(string(ev.Payload), "|", 3)
+			if len(parts) != 3 {
+				continue
+			}
+			if n := c.negotiations[parts[0]]; n != nil && n.state == negAgreed {
+				n.state = negDisputed
+				n.disputedBy = parts[1]
+				if why, err := hex.DecodeString(parts[2]); err == nil {
+					n.disputeWhy = string(why)
 				}
 			}
 		case "neg-expire":

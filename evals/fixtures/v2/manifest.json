@@ -27,6 +27,7 @@
     "neg-open-unregistered-counterparty.json",
     "neg-ttl-expired.json",
     "auction-ttl-expired.json",
-    "neg-settle.json"
+    "neg-settle.json",
+    "neg-dispute.json"
   ]
 }

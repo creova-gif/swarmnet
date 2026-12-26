@@ -17,6 +17,10 @@
   register-flooding with freshly minted SPIFFE identities (per-agent
   rate limits can't catch it: each new identity gets a fresh budget);
   re-registering an existing agent is an update, not a new slot
+- `swarmnetd -max-open` / `-max-bids`: the auction caps operators
+  already had in-process (`WithMaxOpenAuctions`,
+  `WithMaxBidsPerAuction`) are now daemon flags too — every live
+  resource surface is operator-bounded
 
 ### Negotiation dispute (ADR 0015)
 - `neg-dispute` op: either party of an `agreed` negotiation raises a

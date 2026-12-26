@@ -43,6 +43,8 @@ func main() {
 	negTTL := flag.Duration("neg-ttl", 0, "negotiation time-to-live: open negotiations expire after this (0 = never); swept every 30s")
 	maxNeg := flag.Int("max-neg", 0, "concurrent live negotiation cap (open or agreed); 0 = unlimited")
 	maxAgents := flag.Int("max-agents", 0, "registered agent cap; 0 = unlimited")
+	maxOpen := flag.Int("max-open", 0, "concurrent open auction cap; 0 = unlimited")
+	maxBids := flag.Int("max-bids", 256, "per-auction bidder cap")
 	auctionTTL := flag.Duration("auction-ttl", 0, "auction time-to-live: open auctions expire after this (0 = never); swept every 30s")
 	peerInterval := flag.Duration("peer-interval", 30*time.Second, "federation push interval (bid relay + reputation snapshot + peer gossip)")
 	admins := flag.String("admins", "", "admin SPIFFE IDs allowed to open/close any auction, comma-separated")
@@ -186,7 +188,8 @@ func main() {
 		auction.WithRateLimit(*rateOps, time.Minute),
 		auction.WithReputation(0.2, 0.2),
 		auction.WithReputationRecovery(0.01),
-		auction.WithMaxBidsPerAuction(256),
+		auction.WithMaxBidsPerAuction(*maxBids),
+		auction.WithMaxOpenAuctions(*maxOpen),
 		auction.WithFederatedPeers(peerSPIFFEs...),
 		auction.WithAdmins(adminIDs...),
 		auction.WithTrustDomain(*trustDomain),

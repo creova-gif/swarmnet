@@ -34,19 +34,20 @@ var (
 )
 
 type Coordinator struct {
-	mu        sync.Mutex
-	Log       *audit.Log
-	cards     map[string]a2a.CapabilityCard
-	spiffes   map[string]string // SPIFFE ID -> agent ID (uniqueness)
-	open      map[string]string // auctionID -> required capability
-	closed    map[string]bool
-	expired   map[string]bool  // retired by deadline (distinct from never-opened)
-	deadlines map[string]int64 // auctionID -> unix-nano expiry; 0/absent = never
-	commits   map[string]map[string][32]byte
-	reveals   map[string]map[string]*a2a.TaskBid
-	results   map[string]*a2a.ConsensusResult // settled outcomes, keyed by auctionID
-	maxBids   int                             // per-auction bidder cap, 0 = unlimited
-	maxOpen   int                             // concurrent open auction cap, 0 = unlimited
+	mu         sync.Mutex
+	Log        *audit.Log
+	cards      map[string]a2a.CapabilityCard
+	spiffes    map[string]string // SPIFFE ID -> agent ID (uniqueness)
+	open       map[string]string // auctionID -> required capability
+	closed     map[string]bool
+	expired    map[string]bool  // retired by deadline (distinct from never-opened)
+	deadlines  map[string]int64 // auctionID -> unix-nano expiry; 0/absent = never
+	commits    map[string]map[string][32]byte
+	reveals    map[string]map[string]*a2a.TaskBid
+	results    map[string]*a2a.ConsensusResult // settled outcomes, keyed by auctionID
+	maxBids    int                             // per-auction bidder cap, 0 = unlimited
+	maxOpen    int                             // concurrent open auction cap, 0 = unlimited
+	maxOpenNeg int                             // concurrent live negotiation cap, 0 = unlimited
 
 	rateOps    int // per-agent op limit within rateWindow, 0 = unlimited
 	rateWindow time.Duration

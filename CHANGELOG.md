@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Negotiation concurrency cap + live-open guard
+- `WithMaxOpenNegotiations` / `swarmnetd -max-neg`: concurrent live
+  (open or agreed) negotiations capped — closes the `neg-open` spam
+  vector auctions already guarded via `WithMaxOpenAuctions`; terminal
+  states free their slot (`ErrThrottle` at cap)
+- Live-duplicate gate: re-`neg-open` on an open or agreed ID is now
+  rejected instead of silently resetting the session's state;
+  reopening a terminal ID still starts fresh
+
 ### Negotiation dispute (ADR 0015)
 - `neg-dispute` op: either party of an `agreed` negotiation raises a
   terminal `disputed` state with a free-text reason — formalizes the

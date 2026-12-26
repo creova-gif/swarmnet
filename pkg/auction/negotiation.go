@@ -90,6 +90,15 @@ func WithNegTTL(d time.Duration) Option {
 	return func(c *Coordinator) { c.negTTL = d }
 }
 
+// WithMaxOpenNegotiations caps concurrent live negotiations — open or
+// agreed sessions — mirroring WithMaxOpenAuctions so a burst of
+// neg-open spam can't grow coordinator memory unboundedly. Terminal
+// negotiations (declined, expired, settled, disputed) free their slot.
+// 0 (default) = unlimited.
+func WithMaxOpenNegotiations(n int) Option {
+	return func(c *Coordinator) { c.maxOpenNeg = n }
+}
+
 // OpenNegotiation declares a bilateral negotiation between initiator and
 // responder over a capability. The initiator must be a locally registered
 // agent ID. The responder may be a registered agent ID — its card must
@@ -115,6 +124,20 @@ func (c *Coordinator) OpenNegotiationTTL(id, initiator, responder, capability st
 // openNegotiation resolves the responder as a registered agent or a bare
 // SPIFFE ID and records the negotiation.
 func (c *Coordinator) openNegotiation(id, initiator, responder, capability string, ttl time.Duration) error {
+	if existing, dup := c.negotiations[id]; dup && (existing.state == negOpen || existing.state == negAgreed) {
+		return fmt.Errorf("negotiation: %s already open", id)
+	}
+	if c.maxOpenNeg > 0 {
+		live := 0
+		for _, n := range c.negotiations {
+			if n.state == negOpen || n.state == negAgreed {
+				live++
+			}
+		}
+		if live >= c.maxOpenNeg {
+			return ErrThrottle
+		}
+	}
 	ic, ok := c.cards[initiator]
 	if !ok {
 		return ErrUnregistered

@@ -65,6 +65,7 @@
 - [x] Dual-attestation settlement: `agreed → settled` only after both parties attest; lone attestation = dispute evidence (ADR 0013)
 - [x] Signed settlement attestations: `a2a.Attestation` verified against party card, portable third-party proof via `NegotiationInfo.Attestations`, signature in `neg-settle` audit payload (ADR 0014) — `TestNegotiationSettle` forged/misclaimed/replay coverage
 - [x] Negotiation dispute: `neg-dispute` terminal contested state for `agreed` deals, reason in audit payload, attestation evidence preserved (ADR 0015) — `TestNegotiationDispute` + restore + fixture
+- [x] Negotiation concurrency cap: `WithMaxOpenNegotiations` / `-max-neg` bounds live (open+agreed) sessions; live-duplicate `neg-open` rejected — `TestMaxOpenNegotiations`
 - [x] `Status().Negotiations` + console Negotiations panel; 4 `neg-*` evals v2 fixtures exercising accept, turn violations, decline/reopen, and the round cap (ADR 0007)
 
 ## Federated negotiation + lifecycle completion — done 2026-12-22

@@ -620,6 +620,62 @@ func TestNegotiationDisputeRestore(t *testing.T) {
 	}
 }
 
+// Live negotiations (open or agreed) count against WithMaxOpenNegotiations;
+// terminal states free their slot. Re-opening a live ID is rejected —
+// reopening a terminal one starts fresh.
+func TestMaxOpenNegotiations(t *testing.T) {
+	c := NewCoordinator(audit.New(), WithMaxOpenNegotiations(2))
+	privs, agents := registerFleet(t, c, 3)
+	sa := c.Session("spiffe://swarmnet/a0")
+	sb := c.Session("spiffe://swarmnet/a1")
+
+	if err := sa.OpenNegotiation("n1", agents[1], "bid"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.OpenNegotiation("n2", agents[2], "bid"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.OpenNegotiation("n3", agents[1], "bid"); !errors.Is(err, ErrThrottle) {
+		t.Fatalf("third open: %v, want ErrThrottle", err)
+	}
+	// Re-opening a live negotiation is rejected — a live session's state
+	// can't be silently reset.
+	if err := sa.OpenNegotiation("n1", agents[2], "bid"); err == nil {
+		t.Fatal("re-open of live negotiation should fail")
+	}
+	// Declining frees a slot.
+	if err := c.decline("spiffe://swarmnet/a0", "n2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.OpenNegotiation("n3", agents[1], "bid"); err != nil {
+		t.Fatalf("open after decline: %v", err)
+	}
+	// Agreed still counts as live: settle n1 to free the slot.
+	if err := sa.Offer(offerFor(t, "n1", agents[0], 0, 100, privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sb.Accept("n1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.OpenNegotiation("n4", agents[2], "bid"); !errors.Is(err, ErrThrottle) {
+		t.Fatalf("open while n1 agreed: %v, want ErrThrottle", err)
+	}
+	if err := sa.Settle("n1", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := sb.Settle("n1", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.OpenNegotiation("n4", agents[2], "bid"); err != nil {
+		t.Fatalf("open after settle: %v", err)
+	}
+	// Re-opening the settled negotiation starts fresh (doesn't need a slot
+	// for the replaced terminal record, but the cap counts n3+n4 live → 2).
+	if err := sa.OpenNegotiation("n1", agents[1], "bid"); !errors.Is(err, ErrThrottle) {
+		t.Fatalf("re-open terminal at cap: %v, want ErrThrottle", err)
+	}
+}
+
 func negStateOf(t *testing.T, c *Coordinator, id string) string {
 	t.Helper()
 	st := c.Status()

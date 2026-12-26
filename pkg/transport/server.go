@@ -88,9 +88,10 @@ type request struct {
 	Peer       string                 `json:"peer,omitempty"` // target SPIFFE (grant-peer/revoke-peer)
 	Neg        string                 `json:"neg,omitempty"`  // negotiation ID
 	Offer      *a2a.Offer             `json:"offer,omitempty"`
-	NegEntry   *auction.NegOfferEntry `json:"negentry,omitempty"` // neg-relay
-	Host       string                 `json:"host,omitempty"`     // hosting coordinator SPIFFE (neg-out/neg-pull)
-	TTL        int64                  `json:"ttl,omitempty"`      // neg-open: per-negotiation TTL nanoseconds
+	Attest     *a2a.Attestation       `json:"attestation,omitempty"` // neg-settle: signed execution proof
+	NegEntry   *auction.NegOfferEntry `json:"negentry,omitempty"`    // neg-relay
+	Host       string                 `json:"host,omitempty"`        // hosting coordinator SPIFFE (neg-out/neg-pull)
+	TTL        int64                  `json:"ttl,omitempty"`         // neg-open: per-negotiation TTL nanoseconds
 }
 
 type reply struct {
@@ -239,7 +240,7 @@ func (s *Server) handle(raw net.Conn) {
 			}
 			enc.Encode(reply{OK: true})
 		case "neg-settle":
-			if err := sess.Settle(req.Neg); err != nil {
+			if err := sess.Settle(req.Neg, req.Attest); err != nil {
 				fail(err)
 				continue
 			}

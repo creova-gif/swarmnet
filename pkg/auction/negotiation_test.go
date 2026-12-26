@@ -23,6 +23,12 @@ func offerFor(t *testing.T, neg, agent string, round int, price float64, priv ed
 	return o
 }
 
+func attestFor(neg, peer string, priv ed25519.PrivateKey) *a2a.Attestation {
+	a := &a2a.Attestation{NegotiationID: neg, Peer: peer}
+	a.Sign(priv)
+	return a
+}
+
 // Full round-trip: initiator opens, both parties alternate signed offers,
 // and the responder's standing offer is accepted by the initiator.
 func TestNegotiationRoundTrip(t *testing.T) {
@@ -409,7 +415,7 @@ func TestNegotiationSettle(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Settle before agreement is rejected.
-	if err := sa.Settle("n1"); !errors.Is(err, ErrNegNotOpen) {
+	if err := sa.Settle("n1", nil); !errors.Is(err, ErrNegNotOpen) {
 		t.Fatalf("settle pre-agreement: %v, want ErrNegNotOpen", err)
 	}
 	if err := sa.Offer(offerFor(t, "n1", agents[0], 0, 100, privs[0])); err != nil {
@@ -419,11 +425,20 @@ func TestNegotiationSettle(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Non-party can't attest.
-	if err := outsider.Settle("n1"); !errors.Is(err, ErrNotParty) {
+	if err := outsider.Settle("n1", nil); !errors.Is(err, ErrNotParty) {
 		t.Fatalf("outsider settle: %v, want ErrNotParty", err)
 	}
-	// First attestation records but doesn't settle.
-	if err := sb.Settle("n1"); err != nil {
+	// A forged attestation (wrong key / wrong peer) is rejected.
+	forged := attestFor("n1", "spiffe://swarmnet/a1", privs[0])
+	if err := sb.Settle("n1", forged); !errors.Is(err, ErrBadAttestSig) {
+		t.Fatalf("forged settle: %v, want ErrBadAttestSig", err)
+	}
+	misclaimed := attestFor("n1", "spiffe://swarmnet/a0", privs[0])
+	if err := sb.Settle("n1", misclaimed); !errors.Is(err, ErrBadAttestSig) {
+		t.Fatalf("misclaimed settle: %v, want ErrBadAttestSig", err)
+	}
+	// First signed attestation records but doesn't settle.
+	if err := sb.Settle("n1", attestFor("n1", "spiffe://swarmnet/a1", privs[1])); err != nil {
 		t.Fatal(err)
 	}
 	if got := negStateOf(t, c, "n1"); got != "agreed" {
@@ -432,19 +447,24 @@ func TestNegotiationSettle(t *testing.T) {
 	if by := settledBy(t, c, "n1"); len(by) != 1 || by[0] != "spiffe://swarmnet/a1" {
 		t.Fatalf("settled_by = %v", by)
 	}
+	// The signed attestation is exposed for third-party proof.
+	atts := attestationsOf(t, c, "n1")
+	if len(atts) != 1 || !atts[0].Verify(cardOf(t, c, agents[1])) {
+		t.Fatalf("attestations = %+v", atts)
+	}
 	// Idempotent re-attestation.
-	if err := sb.Settle("n1"); err != nil {
+	if err := sb.Settle("n1", attestFor("n1", "spiffe://swarmnet/a1", privs[1])); err != nil {
 		t.Fatal(err)
 	}
-	// Second attestation settles.
-	if err := sa.Settle("n1"); err != nil {
+	// Second signed attestation settles.
+	if err := sa.Settle("n1", attestFor("n1", "spiffe://swarmnet/a0", privs[0])); err != nil {
 		t.Fatal(err)
 	}
 	if got := negStateOf(t, c, "n1"); got != "settled" {
 		t.Fatalf("state = %q, want settled", got)
 	}
 	// Terminal: further settle and offers rejected.
-	if err := sa.Settle("n1"); !errors.Is(err, ErrNegNotOpen) {
+	if err := sa.Settle("n1", nil); !errors.Is(err, ErrNegNotOpen) {
 		t.Fatalf("settle post-settlement: %v, want ErrNegNotOpen", err)
 	}
 	if err := sb.Offer(offerFor(t, "n1", agents[1], 1, 80, privs[1])); !errors.Is(err, ErrNegNotOpen) {
@@ -470,10 +490,10 @@ func TestNegotiationSettleRestore(t *testing.T) {
 	if _, err := sb.Accept("n1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := sb.Settle("n1"); err != nil {
+	if err := sb.Settle("n1", attestFor("n1", "spiffe://swarmnet/a1", privs[1])); err != nil {
 		t.Fatal(err)
 	}
-	if err := sa.Settle("n1"); err != nil {
+	if err := sa.Settle("n1", attestFor("n1", "spiffe://swarmnet/a0", privs[0])); err != nil {
 		t.Fatal(err)
 	}
 
@@ -486,6 +506,19 @@ func TestNegotiationSettleRestore(t *testing.T) {
 	}
 	if by := settledBy(t, c2, "n1"); len(by) != 2 {
 		t.Fatalf("restored settled_by = %v", by)
+	}
+	atts := attestationsOf(t, c2, "n1")
+	if len(atts) != 2 {
+		t.Fatalf("restored attestations = %+v", atts)
+	}
+	for _, att := range atts {
+		agent := "a0"
+		if att.Peer == "spiffe://swarmnet/a1" {
+			agent = "a1"
+		}
+		if !att.Verify(cardOf(t, c2, agent)) {
+			t.Fatalf("restored attestation for %s fails verify", att.Peer)
+		}
 	}
 }
 
@@ -511,4 +544,24 @@ func settledBy(t *testing.T, c *Coordinator, id string) []string {
 	}
 	t.Fatalf("negotiation %s not in status", id)
 	return nil
+}
+
+func attestationsOf(t *testing.T, c *Coordinator, id string) []a2a.Attestation {
+	t.Helper()
+	for _, n := range c.Status().Negotiations {
+		if n.ID == id {
+			return n.Attestations
+		}
+	}
+	t.Fatalf("negotiation %s not in status", id)
+	return nil
+}
+
+func cardOf(t *testing.T, c *Coordinator, agentID string) *a2a.CapabilityCard {
+	t.Helper()
+	card, ok := c.cards[agentID]
+	if !ok {
+		t.Fatalf("agent %s not registered", agentID)
+	}
+	return &card
 }

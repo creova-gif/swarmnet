@@ -106,8 +106,8 @@ go run ./cmd/agent ... -op neg-offer -neg deal-1 -round 1 -price 85
 go run ./cmd/agent ... -op neg-accept -neg deal-1
 
 # after delivery: each party attests execution → deal settles
-go run ./cmd/agent ... -op neg-settle -neg deal-1   # from agent-0
-go run ./cmd/agent ... -op neg-settle -neg deal-1   # from agent-1
+go run ./cmd/agent ... -op neg-settle -neg deal-1   # from agent-0 (signs with -key)
+go run ./cmd/agent ... -op neg-settle -neg deal-1   # from agent-1 (signs with -key)
 ```
 
 The coordinator enforces strict turn alternation and verifies every

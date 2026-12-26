@@ -2,6 +2,7 @@ package auction
 
 import (
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"math"
 	"sort"
@@ -65,6 +66,9 @@ type NegotiationInfo struct {
 	// SettledBy lists the party SPIFFE IDs that have attested execution;
 	// state flips to "settled" once both parties attest.
 	SettledBy []string `json:"settled_by,omitempty"`
+	// Attestations are the signed execution claims — portable proofs a
+	// third party can verify offline against the parties' cards.
+	Attestations []a2a.Attestation `json:"attestations,omitempty"`
 }
 
 // Status is a point-in-time snapshot of coordinator state.
@@ -127,6 +131,9 @@ func (c *Coordinator) Status() Status {
 		for _, peer := range n.peers {
 			if n.attested[peer] {
 				info.SettledBy = append(info.SettledBy, peer)
+			}
+			if att := n.attestSigs[peer]; att != nil {
+				info.Attestations = append(info.Attestations, *att)
 			}
 		}
 		if n.standing != nil {
@@ -322,7 +329,7 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 			}
 		case "neg-settle":
 			parts := strings.Split(string(ev.Payload), "|")
-			if len(parts) != 2 {
+			if len(parts) < 2 {
 				continue
 			}
 			if n := c.negotiations[parts[0]]; n != nil {
@@ -331,6 +338,14 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 					n.attested = map[string]bool{}
 				}
 				n.attested[sp] = true
+				if len(parts) == 3 {
+					if sig, err := hex.DecodeString(parts[2]); err == nil {
+						if n.attestSigs == nil {
+							n.attestSigs = map[string]*a2a.Attestation{}
+						}
+						n.attestSigs[sp] = &a2a.Attestation{NegotiationID: parts[0], Peer: sp, Signature: sig}
+					}
+				}
 				if n.state == negAgreed && n.attested[n.peers[0]] && n.attested[n.peers[1]] {
 					n.state = negSettled
 				}

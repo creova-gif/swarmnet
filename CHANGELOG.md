@@ -14,6 +14,16 @@
   attestation, full negotiate→agree→settle loop over SPIRE-issued SVIDs
 - `swarmnetd` startup line no longer claims a dev CA on the SPIRE path
 
+### Signed settlement attestations (ADR 0014)
+- `a2a.Attestation` — ed25519 over `negID|peerSPIFFE`, verified against
+  the attesting party's capability card; `neg-settle` accepts an
+  optional attestation (`ErrBadAttestSig` + reputation penalty on
+  forgery), retained in `NegotiationInfo.Attestations` as portable
+  third-party proof of execution; signature rides the `neg-settle`
+  audit payload so `Restore` reconstructs identical proofs
+- `agent -op neg-settle` signs with `-key` by default; unsigned
+  session-bound attestation remains valid (`Client.SettleNegotiation(id, nil)`)
+
 ### Negotiation settlement (ADR 0013)
 - `neg-settle` op: an `agreed` negotiation transitions to terminal
   `settled` only after BOTH parties attest execution — a lone attestation

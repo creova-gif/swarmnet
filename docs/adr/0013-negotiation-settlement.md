@@ -50,6 +50,6 @@ are wired the same as the other negotiation ops.
   unilaterally.
 - **Implicit settle on accept** — rejected: collapses intent and execution
   into one record; disputes become indistinguishable.
-- **Attestations signed like offers** — deferred: session binding on mTLS
-  identity suffices for the record; signed attestations would enable
-  portable third-party proofs and remain a possible follow-up.
+- **Attestations signed like offers** — deferred at the time, shipped as
+  ADR 0014: optional signed attestations provide portable third-party
+  proofs while unsigned session-bound claims remain valid.

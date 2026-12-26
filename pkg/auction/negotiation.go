@@ -14,6 +14,7 @@ var (
 	ErrNotParty        = errors.New("auction: identity is not a party to this negotiation")
 	ErrNotYourTurn     = errors.New("auction: not this party's turn to offer")
 	ErrBadOfferSig     = errors.New("auction: offer signature does not verify")
+	ErrBadAttestSig    = errors.New("auction: attestation signature does not verify")
 	ErrNoStandingOffer = errors.New("auction: no standing offer to accept")
 	ErrNegExpired      = errors.New("auction: negotiation round limit reached")
 )
@@ -58,8 +59,9 @@ type negotiation struct {
 	offers     int
 	standing   *a2a.Offer
 	agreement  *a2a.Agreement
-	attested   map[string]bool // peer SPIFFE -> execution attested
-	deadline   int64           // unix-nano expiry; 0 = never (WithNegTTL)
+	attested   map[string]bool             // peer SPIFFE -> execution attested
+	attestSigs map[string]*a2a.Attestation // peer SPIFFE -> signed attestation (portable proof)
+	deadline   int64                       // unix-nano expiry; 0 = never (WithNegTTL)
 }
 
 // WithMaxNegRounds caps the number of signed offers per negotiation before
@@ -294,8 +296,11 @@ func (c *Coordinator) decline(peer, id string) error {
 // BOTH parties have attested — a lone attestation stays visible in
 // status as evidence in a dispute (one side claims done, the other
 // hasn't confirmed). Terminal: a settled negotiation accepts no further
-// transitions.
-func (c *Coordinator) settle(peer, id string) error {
+// transitions. A signed Attestation (when supplied) is verified against
+// the party's registered card — same binding as offers — and retained as
+// portable third-party proof; unsigned session-bound attestations remain
+// valid but are not portable.
+func (c *Coordinator) settle(peer, id string, att *a2a.Attestation) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	n, ok := c.negotiations[id]
@@ -304,6 +309,22 @@ func (c *Coordinator) settle(peer, id string) error {
 	}
 	if peer != n.peers[0] && peer != n.peers[1] {
 		return ErrNotParty
+	}
+	var sigHex string
+	if att != nil {
+		if att.NegotiationID != id || att.Peer != peer {
+			return ErrBadAttestSig
+		}
+		card, ok := c.cards[c.spiffes[peer]]
+		if !ok || !att.Verify(&card) {
+			c.penalize(c.spiffes[peer])
+			return ErrBadAttestSig
+		}
+		if n.attestSigs == nil {
+			n.attestSigs = map[string]*a2a.Attestation{}
+		}
+		n.attestSigs[peer] = att
+		sigHex = fmt.Sprintf("|%x", att.Signature)
 	}
 	if n.attested == nil {
 		n.attested = map[string]bool{}
@@ -315,7 +336,7 @@ func (c *Coordinator) settle(peer, id string) error {
 	if n.attested[n.peers[0]] && n.attested[n.peers[1]] {
 		n.state = negSettled
 	}
-	c.Log.Append("neg-settle", []byte(fmt.Sprintf("%s|%s", id, peer)))
+	c.Log.Append("neg-settle", []byte(fmt.Sprintf("%s|%s%s", id, peer, sigHex)))
 	return nil
 }
 
@@ -354,9 +375,10 @@ func (s *BoundSession) Decline(id string) error {
 }
 
 // Settle attests that this party has executed its side of the agreement.
-// The negotiation settles once both parties attest.
-func (s *BoundSession) Settle(id string) error {
-	return s.c.settle(s.peer, id)
+// The negotiation settles once both parties attest. Pass a signed
+// Attestation for portable proof, or nil for a session-bound claim.
+func (s *BoundSession) Settle(id string, att *a2a.Attestation) error {
+	return s.c.settle(s.peer, id, att)
 }
 
 // OutboundOffer validates an offer this session's agent wants forwarded

@@ -15,6 +15,7 @@
 | 0011 | [Auction time-to-live](0011-auction-ttl.md) | Accepted |
 | 0012 | [SPIRE workload API for production SVIDs](0012-spire-workload-api.md) | Accepted |
 | 0013 | [Negotiation settlement via dual attestation](0013-negotiation-settlement.md) | Accepted |
+| 0014 | [Signed settlement attestations](0014-signed-settlement-attestations.md) | Accepted |
 
 Format: context → decision → consequences → alternatives. Add one ADR per
 significant design choice, per `AGENTS.md`.

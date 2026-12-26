@@ -201,8 +201,10 @@ func (c *Client) Decline(id string) error {
 
 // SettleNegotiation attests that this session's agent has executed its
 // side of an agreed negotiation. It settles once both parties attest.
-func (c *Client) SettleNegotiation(id string) error {
-	_, err := c.call(request{Op: "neg-settle", Neg: id})
+// Pass a signed Attestation for portable third-party proof, or nil for a
+// session-bound claim.
+func (c *Client) SettleNegotiation(id string, att *a2a.Attestation) error {
+	_, err := c.call(request{Op: "neg-settle", Neg: id, Attest: att})
 	return err
 }
 

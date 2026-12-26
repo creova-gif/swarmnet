@@ -123,6 +123,33 @@ func (o *Offer) Verify(card *CapabilityCard) bool {
 		ed25519.Verify(card.PublicKey, o.Payload(), o.Signature)
 }
 
+// Attestation is a signed execution claim for an agreed negotiation —
+// the portable counterpart of the session-bound neg-settle op. A third
+// party can verify it offline against the attesting party's capability
+// card: the signature covers the negotiation ID and the attesting
+// SPIFFE identity.
+type Attestation struct {
+	NegotiationID string
+	Peer          string // attesting party's SPIFFE ID
+	Signature     []byte
+}
+
+// Payload is the canonical signing payload: negID|peer.
+func (a *Attestation) Payload() []byte {
+	return append(append([]byte(a.NegotiationID), '|'), a.Peer...)
+}
+
+// Sign produces the ed25519 attestation signature.
+func (a *Attestation) Sign(priv ed25519.PrivateKey) {
+	a.Signature = ed25519.Sign(priv, a.Payload())
+}
+
+// Verify checks the signature against the attesting party's card.
+func (a *Attestation) Verify(card *CapabilityCard) bool {
+	return len(card.PublicKey) == ed25519.PublicKeySize &&
+		ed25519.Verify(card.PublicKey, a.Payload(), a.Signature)
+}
+
 // Agreement is the terminal outcome of an accepted negotiation — the
 // standing offer, the parties, and how many rounds it took.
 type Agreement struct {

@@ -187,7 +187,9 @@ func main() {
 		}
 		out["neg"] = *neg
 	case "neg-settle":
-		if err := cl.SettleNegotiation(*neg); err != nil {
+		att := &a2a.Attestation{NegotiationID: *neg, Peer: *spiffe}
+		att.Sign(priv)
+		if err := cl.SettleNegotiation(*neg, att); err != nil {
 			log.Fatal(err)
 		}
 		out["neg"] = *neg

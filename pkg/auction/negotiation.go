@@ -16,7 +16,7 @@ var (
 	ErrBadOfferSig     = errors.New("auction: offer signature does not verify")
 	ErrBadAttestSig    = errors.New("auction: attestation signature does not verify")
 	ErrNoStandingOffer = errors.New("auction: no standing offer to accept")
-	ErrNegExpired      = errors.New("auction: negotiation round limit reached")
+	ErrNegExpired      = errors.New("auction: negotiation expired")
 )
 
 // negState is the negotiation lifecycle:

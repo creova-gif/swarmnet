@@ -83,8 +83,10 @@ the workload's SPIFFE ID comes from the issued SVID (ADR 0012).
 `scripts/spire-smoke/run.sh` verifies this path live against real
 spire-server/agent containers (docker required).
 
-See `docs/THREAT_MODEL.md` for the security model and `docs/adr/` for design
-decisions.
+See `docs/THREAT_MODEL.md` for the security model, `docs/api/WIRE.md` for the
+op reference, `docs/architecture/OVERVIEW.md` for system boundaries,
+`docs/deployment/OPERATIONS.md` for running `swarmnetd` (flags, SPIRE,
+federation, resource caps), and `docs/adr/` for design decisions.
 
 ## Negotiation
 

@@ -3,8 +3,12 @@
 ## Visual surface inventory
 - `pkg/console/index.html` — the only rendered UI (embedded ops console)
 - README/docs — presentation layer (markdown, GitHub-rendered)
-- No Paper Design workspace exists for this repo; no marketing site.
-  Brand surface = README + console.
+- Paper kit: "swarmnet — Brand Identity & Product Kit" (CREOVA
+  Arsenal, file 01MAZCTGXX7V9FQ1W6Y6YG7M1Q) — "Ledger" mood:
+  lot-card paper / iron-gall ink / vermillion seal; Fraunces display,
+  Inter UI, IBM Plex Mono data. 56 `--sn-*` tokens authored.
+  Engineering handoff: DESIGN.md + docs/assets/mark.svg.
+  No marketing site; README + console are the public surface.
 
 ## Console audit (Operate mode)
 Strengths: coherent terminal aesthetic; real tables; tabular-nums;
@@ -26,4 +30,6 @@ Findings:
 ## Verdict
 Preserve the system — it matches the product (ops console, not slop).
 Fixes = accessibility roles + responsive collapse + contrast bump.
-No redesign warranted (per directive §4.3 preserve mature systems).
+Kit application shipped: console reskinned to ink-board + seal tokens
+(seal=settlement only; disputes/penalties in oxblood), brand mark in
+header, IBM Plex Mono stack with monospace fallbacks.

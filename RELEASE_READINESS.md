@@ -8,7 +8,7 @@ accordingly.
 |---|---|---|
 | 1 Product completeness | PASS | every documented protocol feature implemented + tested; zero fake/placeholder code; all state machines complete |
 | 2 Architecture | PASS | documented (OVERVIEW + 15 ADRs); contracts sound (wire ref + evals conformance); replay-verified audit |
-| 3 Brand | DEFERRED | no Paper Design workspace exists; brand surface is README + console (coherent ops aesthetic). Owner decision needed to fund a brand kit for an OSS protocol |
+| 3 Brand | PASS | "Ledger" kit authored in CREOVA Arsenal (4 boards, 56 tokens); applied: mark.svg, DESIGN.md handoff, console reskin, README mark |
 | 4 UI/UX | PASS | sole UI = ops console; audited via impeccable; responsive collapse, alert semantics, contrast, event styling fixed |
 | 5 Marketing | PARTIAL | README is substantive (problem/protocol/verify/benchmarks); moat docs exist. No site — same owner decision as brand. Early-traction = OSS adoption path, not sales |
 | 6 Repository | PASS | professional structure, CI (vet/race/fuzz/ee-boundary/secrets/gofmt), templates, licenses, ADR index, changelog, releases |

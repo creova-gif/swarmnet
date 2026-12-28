@@ -1,4 +1,10 @@
+<p align="center">
+  <img src="docs/assets/mark.svg" alt="swarmnet" width="72">
+</p>
+
 # SwarmNet: Open-Core A2A Multi-Agent Auction & Consensus Protocol
+
+> Sealed bids. Signed agreements. A ledger that outlives the deal.
 
 [![CI](https://github.com/creova-gif/swarmnet/actions/workflows/ci.yml/badge.svg)](https://github.com/creova-gif/swarmnet/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0%2FMIT-blue)](LICENSE)

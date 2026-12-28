@@ -33,7 +33,7 @@ trunk pushes, no hosted deployment; releases = git tags + GitHub releases.)
 ## Open items
 | Item | Status | Blocker |
 |---|---|---|
-| Paper Design brand kit | not started | no workspace exists for this repo; needs owner decision — README+console are the current brand surface |
+| Paper Design brand kit ("Ledger") | implemented | swarmdev was a different product; new kit file authored (4 boards + 56 tokens), DESIGN.md + mark.svg + console reskin applied |
 | Marketing site | not started | same; open-source protocol — README is the front door |
 | Agreement→fulfillment-auction bridge | deferred | out of documented scope (ADR 0013); needs design conversation |
 | n-party negotiation | deferred | real protocol extension; needs scope decision |

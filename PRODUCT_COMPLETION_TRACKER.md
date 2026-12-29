@@ -34,6 +34,6 @@ trunk pushes, no hosted deployment; releases = git tags + GitHub releases.)
 | Item | Status | Blocker |
 |---|---|---|
 | Paper Design brand kit ("Ledger") | implemented | swarmdev was a different product; new kit file authored (4 boards + 56 tokens), DESIGN.md + mark.svg + console reskin applied |
-| Marketing site | implemented | `site/index.html` static page matching the kit; OG PNG committed; needs Pages enabled (owner action) |
-| Agreement→fulfillment-auction bridge | deferred | out of documented scope (ADR 0013); needs design conversation |
-| n-party negotiation | deferred | real protocol extension; needs scope decision |
+| Marketing site | live | `site/index.html` deployed at https://creova-gif.github.io/swarmnet/ via Actions Pages workflow; repo public; OG PNG committed |
+| Agreement→fulfillment records | implemented | `neg-fulfill` signed deliverable anchors on post-agreement deals (ADR 0017); auction-chaining variant still a scope decision |
+| n-party negotiation | implemented | `neg-mopen` 2–8 counterparties, unanimous consent, all-party settle (ADR 0016) |

@@ -10,11 +10,13 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"flag"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/creova-gif/swarmnet/pkg/a2a"
 	"github.com/creova-gif/swarmnet/pkg/transport"
@@ -30,7 +32,7 @@ func main() {
 	agent := flag.String("agent", "", "agent ID (required)")
 	capability := flag.String("capability", "bid", "advertised capability")
 	keyFile := flag.String("key", "", "agent signing key PEM; generated+persisted on first use (required for bid after register)")
-	op := flag.String("op", "register", "register|open|cancel|bid|settle|status|grant-peer|revoke-peer|neg-open|neg-offer|neg-accept|neg-decline|neg-settle|neg-dispute|neg-out|neg-pull")
+	op := flag.String("op", "register", "register|open|cancel|bid|settle|status|grant-peer|revoke-peer|neg-open|neg-mopen|neg-offer|neg-accept|neg-decline|neg-settle|neg-dispute|neg-fulfill|neg-out|neg-pull")
 	peerID := flag.String("peer", "", "peer coordinator SPIFFE ID (grant-peer/revoke-peer)")
 	auction := flag.String("auction", "task-1", "auction ID")
 	price := flag.Float64("price", 10, "bid price")
@@ -41,6 +43,9 @@ func main() {
 	host := flag.String("host", "", "hosting coordinator SPIFFE ID (neg-out/neg-pull)")
 	ttlFlag := flag.Duration("ttl", 0, "per-object TTL override (open/neg-open)")
 	round := flag.Int("round", 0, "offer round, coordinator-assigned sequence (neg-offer)")
+	parties := flag.String("parties", "", "comma-separated counterparty agent/SPIFFE IDs, offer order (neg-mopen)")
+	hashFlag := flag.String("hash", "", "deliverable digest, 64 hex chars (neg-fulfill)")
+	uri := flag.String("uri", "", "optional deliverable locator (neg-fulfill)")
 	flag.Parse()
 	if *agent == "" {
 		log.Fatal("-agent is required")
@@ -161,6 +166,13 @@ func main() {
 			log.Fatal(err)
 		}
 		out["neg"] = *neg
+	case "neg-mopen":
+		rs := strings.Split(*parties, ",")
+		if err := cl.OpenNegotiationMulti(*neg, rs, *capability, *ttlFlag); err != nil {
+			log.Fatal(err)
+		}
+		out["neg"] = *neg
+		out["parties"] = rs
 	case "neg-offer":
 		o := &a2a.Offer{
 			NegotiationID: *neg,
@@ -199,6 +211,19 @@ func main() {
 			log.Fatal(err)
 		}
 		out["neg"] = *neg
+	case "neg-fulfill":
+		h, err := hex.DecodeString(*hashFlag)
+		if err != nil || len(h) != 32 {
+			log.Fatalf("-hash must be a 32-byte hex digest (%v)", err)
+		}
+		f := &a2a.Fulfillment{NegotiationID: *neg, Peer: *spiffe, URI: *uri}
+		copy(f.Hash[:], h)
+		f.Sign(priv)
+		if err := cl.FulfillNegotiation(*neg, f); err != nil {
+			log.Fatal(err)
+		}
+		out["neg"] = *neg
+		out["hash"] = *hashFlag
 	case "neg-out":
 		o := &a2a.Offer{
 			NegotiationID: *neg,

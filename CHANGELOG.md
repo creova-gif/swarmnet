@@ -2,6 +2,36 @@
 
 ## [Unreleased]
 
+### Multi-party negotiation (ADR 0016)
+- `neg-mopen` wire op + `Client.OpenNegotiationMulti` +
+  `agent -op neg-mopen -parties a1,a2,spiffe://…`: sessions of 2–8
+  counterparties — offers rotate round-robin, `neg-accept` collects
+  unanimous consent (a counter-offer resets acceptances), `neg-settle`
+  requires every party's attestation, any party may decline/dispute;
+  bilateral `neg-open` is the n=2 case with unchanged semantics
+- Bare-SPIFFE counterparty slots bind per slot: agent identity +
+  capability enforced at first offer (pending-party generalization
+  of ADR 0008)
+- `WithMaxNegParties` / `swarmnetd -max-neg-parties` (default 8)
+  bounds the consent surface; `a2a.Agreement.Parties` lists all
+  bound agents
+- `NegotiationInfo`: `Peers` → all party SPIFFEs, `Parties` → bound
+  agent IDs; console renders the full party chain; `neg-pull`
+  party-gates on the full set
+
+### Fulfillment bridge (ADR 0017)
+- `a2a.Fulfillment` + `neg-fulfill` op +
+  `agent -op neg-fulfill -hash <sha256-hex> -uri <locator>`: a signed
+  record binding a deal to a deliverable digest + optional locator —
+  attaches on `agreed`/`settled`/`disputed` (evidence, not a state
+  transition), verifies against the party card, replays via
+  `neg-fulfill` audit events, surfaces in
+  `Status().Negotiations[].Fulfillments`
+- Forged or misclaimed fulfillment signatures → `ErrBadFulfillSig`
+  + reputation penalty, same as forged offers
+- 5 new evals v2 fixtures (28 total): unanimous consent, counter-reset,
+  pending-party bind, party cap, fulfillment lifecycle
+
 ## [0.8.0] - 2026-12-25
 
 ### Negotiation concurrency cap + live-open guard

@@ -190,3 +190,78 @@ func TestNegotiationOverMTLS(t *testing.T) {
 		t.Fatalf("agreement = %+v", r.Agreement)
 	}
 }
+
+// Three registered agents negotiate over the wire: neg-mopen binds all
+// parties, unanimous accept forms the agreement, and neg-fulfill anchors
+// a signed deliverable the status snapshot surfaces.
+func TestMultiPartyFulfillOverMTLS(t *testing.T) {
+	ca := newCA(t)
+	serverCert := svid(t, ca, "spiffe://swarmnet/coordinator", "swarmnet.test")
+
+	coord := auction.NewCoordinator(audit.New())
+	srv := NewServer(coord, ca.Pool, serverCert)
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", ServerConfig(ca.Pool, serverCert))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go srv.Serve(ln)
+	addr := ln.Addr().String()
+
+	privs := make([]ed25519.PrivateKey, 3)
+	clients := make([]*client, 3)
+	for i := range clients {
+		spiffe := fmt.Sprintf("spiffe://swarmnet/agent-%d", i)
+		clients[i] = dialServer(t, ca.Pool, svid(t, ca, spiffe, ""), addr)
+		_, priv, _ := ed25519.GenerateKey(rand.Reader)
+		privs[i] = priv
+		card := a2a.CapabilityCard{
+			AgentID:      fmt.Sprintf("agent-%d", i),
+			SPIFFEID:     spiffe,
+			Capabilities: []string{"bid"},
+		}
+		card.Sign(priv)
+		if r := clients[i].call(t, request{Op: "register", Card: &card}); !r.OK {
+			t.Fatalf("register %d: %s", i, r.Error)
+		}
+	}
+
+	if r := clients[0].call(t, request{Op: "neg-mopen", Neg: "n1",
+		Parties: []string{"agent-1", "agent-2"}, Capability: "bid"}); !r.OK {
+		t.Fatalf("neg-mopen: %s", r.Error)
+	}
+	o := &a2a.Offer{NegotiationID: "n1", Round: 0, AgentID: "agent-0", Price: 100}
+	o.Sign(privs[0])
+	if r := clients[0].call(t, request{Op: "neg-offer", Offer: o}); !r.OK {
+		t.Fatalf("offer: %s", r.Error)
+	}
+	// First accept leaves the session open — consent isn't unanimous yet.
+	if r := clients[1].call(t, request{Op: "neg-accept", Neg: "n1"}); !r.OK || r.Agreement != nil {
+		t.Fatalf("partial accept: %+v", r)
+	}
+	r := clients[2].call(t, request{Op: "neg-accept", Neg: "n1"})
+	if !r.OK || r.Agreement == nil || r.Agreement.Price != 100 || len(r.Agreement.Parties) != 3 {
+		t.Fatalf("unanimous accept: %+v", r)
+	}
+	// Provider anchors a signed deliverable.
+	f := &a2a.Fulfillment{NegotiationID: "n1", Peer: "spiffe://swarmnet/agent-1", URI: "ipfs://deliv"}
+	f.Hash = [32]byte{0xde, 0xad}
+	f.Sign(privs[1])
+	if r := clients[1].call(t, request{Op: "neg-fulfill", Neg: "n1", Fulfill: f}); !r.OK {
+		t.Fatalf("neg-fulfill: %s", r.Error)
+	}
+	// A party's forged fulfillment is rejected.
+	bad := &a2a.Fulfillment{NegotiationID: "n1", Peer: "spiffe://swarmnet/agent-2"}
+	bad.Sign(privs[0])
+	if r := clients[2].call(t, request{Op: "neg-fulfill", Neg: "n1", Fulfill: bad}); r.OK {
+		t.Fatal("forged fulfillment accepted")
+	}
+	st := clients[0].call(t, request{Op: "status"})
+	if !st.OK || st.Status == nil || len(st.Status.Negotiations) != 1 {
+		t.Fatalf("status: %+v", st)
+	}
+	n := st.Status.Negotiations[0]
+	if len(n.Fulfillments) != 1 || n.Fulfillments[0].URI != "ipfs://deliv" || len(n.Parties) != 3 {
+		t.Fatalf("negotiation = %+v", n)
+	}
+}

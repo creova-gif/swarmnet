@@ -151,15 +151,50 @@ func (a *Attestation) Verify(card *CapabilityCard) bool {
 }
 
 // Agreement is the terminal outcome of an accepted negotiation — the
-// standing offer, the parties, and how many rounds it took.
+// standing offer, the parties, and how many rounds it took. Parties
+// lists every bound agent ID (initiator first); InitiatorID/ResponderID
+// are kept populated for bilateral sessions.
 type Agreement struct {
 	NegotiationID string
 	InitiatorID   string
 	ResponderID   string
+	Parties       []string
 	Capability    string
 	Price         float64
 	Terms         string
 	Rounds        int
+}
+
+// Fulfillment is a signed record anchoring a negotiation to delivered
+// work — the fulfillment bridge. A third party verifies it offline
+// against the fulfilling party's card: the signature covers the
+// negotiation, the attesting SPIFFE identity, the deliverable digest,
+// and the optional locator.
+type Fulfillment struct {
+	NegotiationID string
+	Peer          string
+	Hash          [32]byte
+	URI           string
+	Signature     []byte
+}
+
+// Payload is the canonical signing payload: negID|peer|hash|uri.
+func (f *Fulfillment) Payload() []byte {
+	p := append(append([]byte(f.NegotiationID), '|'), f.Peer...)
+	p = append(p, '|')
+	p = append(p, f.Hash[:]...)
+	p = append(p, '|')
+	return append(p, f.URI...)
+}
+
+func (f *Fulfillment) Sign(priv ed25519.PrivateKey) {
+	f.Signature = ed25519.Sign(priv, f.Payload())
+}
+
+// Verify checks the signature against the fulfilling party's card.
+func (f *Fulfillment) Verify(card *CapabilityCard) bool {
+	return len(card.PublicKey) == ed25519.PublicKeySize &&
+		ed25519.Verify(card.PublicKey, f.Payload(), f.Signature)
 }
 
 // ConsensusResult is the auction outcome the quorum votes on.

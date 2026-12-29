@@ -28,6 +28,11 @@
     "neg-ttl-expired.json",
     "auction-ttl-expired.json",
     "neg-settle.json",
-    "neg-dispute.json"
+    "neg-dispute.json",
+    "neg-mopen-unanimous.json",
+    "neg-mopen-counter-reset.json",
+    "neg-mopen-pending-party.json",
+    "neg-fulfill-record.json",
+    "neg-mopen-party-cap.json"
   ]
 }

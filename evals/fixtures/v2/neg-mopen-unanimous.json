@@ -1,0 +1,14 @@
+{
+  "id": "neg-mopen-unanimous",
+  "note": "Three-party negotiation: unanimous consent forms the agreement — the first accept records consent, the last completes it.",
+  "agents": [{"cost": 5}, {"cost": 7}, {"cost": 9}],
+  "ops": [
+    {"op": "neg-mopen", "agent": 0, "parties": [1, 2], "capability": "bid"},
+    {"op": "neg-offer", "agent": 0, "round": 0, "price": 100},
+    {"op": "neg-accept", "agent": 1},
+    {"op": "neg-accept", "agent": 2, "expect": {"agreement_price": 100}},
+    {"op": "neg-settle", "agent": 0, "signed": true},
+    {"op": "neg-settle", "agent": 1, "signed": true},
+    {"op": "neg-settle", "agent": 2, "signed": true}
+  ]
+}

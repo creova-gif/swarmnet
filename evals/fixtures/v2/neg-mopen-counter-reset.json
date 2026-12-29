@@ -1,0 +1,13 @@
+{
+  "id": "neg-mopen-counter-reset",
+  "note": "A counter-offer resets acceptances — consent must be re-collected on the new standing offer.",
+  "agents": [{"cost": 5}, {"cost": 7}, {"cost": 9}],
+  "ops": [
+    {"op": "neg-mopen", "agent": 0, "parties": [1, 2], "capability": "bid"},
+    {"op": "neg-offer", "agent": 0, "round": 0, "price": 100},
+    {"op": "neg-accept", "agent": 1},
+    {"op": "neg-offer", "agent": 1, "round": 1, "price": 90, "terms": "counter"},
+    {"op": "neg-accept", "agent": 2},
+    {"op": "neg-accept", "agent": 0, "expect": {"agreement_price": 90}}
+  ]
+}

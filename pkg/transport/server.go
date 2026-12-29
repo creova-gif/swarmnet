@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"time"
 
 	"github.com/creova-gif/swarmnet/pkg/a2a"
@@ -93,6 +94,8 @@ type request struct {
 	NegEntry   *auction.NegOfferEntry `json:"negentry,omitempty"`    // neg-relay
 	Host       string                 `json:"host,omitempty"`        // hosting coordinator SPIFFE (neg-out/neg-pull)
 	TTL        int64                  `json:"ttl,omitempty"`         // neg-open: per-negotiation TTL nanoseconds
+	Parties    []string               `json:"parties,omitempty"`     // neg-mopen: counterparty agent/SPIFFE IDs
+	Fulfill    *a2a.Fulfillment       `json:"fulfillment,omitempty"` // neg-fulfill: signed deliverable anchor
 }
 
 type reply struct {
@@ -221,6 +224,12 @@ func (s *Server) handle(raw net.Conn) {
 				continue
 			}
 			enc.Encode(reply{OK: true})
+		case "neg-mopen":
+			if err := sess.OpenNegotiationMulti(req.Neg, req.Parties, req.Capability, time.Duration(req.TTL)); err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true})
 		case "neg-offer":
 			if err := sess.Offer(req.Offer); err != nil {
 				fail(err)
@@ -252,6 +261,16 @@ func (s *Server) handle(raw net.Conn) {
 				continue
 			}
 			enc.Encode(reply{OK: true})
+		case "neg-fulfill":
+			if req.Fulfill == nil {
+				fail(auction.ErrBadCard)
+				continue
+			}
+			if err := sess.Fulfill(req.Neg, req.Fulfill); err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true})
 		case "neg-out":
 			if s.NegOutHandler == nil {
 				fail(errors.New("neg-out unsupported"))
@@ -277,7 +296,7 @@ func (s *Server) handle(raw net.Conn) {
 				fail(err)
 				continue
 			}
-			if info == nil || (info.Peers[0] != peer && info.Peers[1] != peer) {
+			if info == nil || !slices.Contains(info.Peers, peer) {
 				fail(auction.ErrNotParty)
 				continue
 			}

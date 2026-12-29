@@ -129,7 +129,9 @@ function render(st, evs) {
     const ag = n.agreement;
     const price = ag ? ag.Price : (n.standing_price != null ? n.standing_price : null);
     const tag = (n.state === 'agreed' || n.state === 'settled') ? 'result' : (n.state === 'open' ? '' : 'penalty');
-    return `<tr><td>${esc(n.id)}</td><td>${esc(n.initiator)} ↔ ${esc(n.responder)}</td>` +
+    const who = (n.parties && n.parties.length) ? n.parties.map(p => p || 'pending').join(' ↔ ')
+      : `${n.initiator} ↔ ${n.responder}`;
+    return `<tr><td>${esc(n.id)}</td><td>${esc(who)}</td>` +
       `<td><span class="tag ${tag}">${esc(n.state)}</span></td>` +
       `<td class="num">${n.rounds}</td><td class="num">${price != null ? price.toFixed(2) : '—'}</td>` +
       `<td>${n.deadline ? esc(new Date(n.deadline).toLocaleTimeString()) : '—'}</td></tr>`;

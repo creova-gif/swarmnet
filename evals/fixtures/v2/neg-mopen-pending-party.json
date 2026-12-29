@@ -1,0 +1,12 @@
+{
+  "id": "neg-mopen-pending-party",
+  "note": "A bare-SPIFFE counterparty slot binds its agent identity on its first signed offer — capability enforced at bind.",
+  "agents": [{"cost": 5}, {"cost": 7}, {"cost": 9}],
+  "ops": [
+    {"op": "neg-mopen", "agent": 0, "parties": [1], "party_spiffes": ["spiffe://swarmnet/agent-02"], "capability": "bid"},
+    {"op": "neg-offer", "agent": 0, "round": 0, "price": 100},
+    {"op": "neg-offer", "agent": 2, "round": 1, "price": 90},
+    {"op": "neg-accept", "agent": 1},
+    {"op": "neg-accept", "agent": 0, "expect": {"agreement_price": 90}}
+  ]
+}

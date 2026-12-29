@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -740,4 +741,272 @@ func cardOf(t *testing.T, c *Coordinator, agentID string) *a2a.CapabilityCard {
 		t.Fatalf("agent %s not registered", agentID)
 	}
 	return &card
+}
+
+func fulfillFor(neg, peer, uri string, priv ed25519.PrivateKey) *a2a.Fulfillment {
+	f := &a2a.Fulfillment{NegotiationID: neg, Peer: peer, URI: uri}
+	f.Hash = [32]byte{0xaa, 0xbb}
+	f.Sign(priv)
+	return f
+}
+
+// Three-party lifecycle: unanimous consent forms the agreement, and
+// settlement requires every party's attestation (ADR 0016).
+func TestMultiPartyNegotiation(t *testing.T) {
+	c := NewCoordinator(audit.New())
+	privs, agents := registerFleet(t, c, 4)
+	sa := c.Session("spiffe://swarmnet/a0")
+	sb := c.Session("spiffe://swarmnet/a1")
+	sc := c.Session("spiffe://swarmnet/a2")
+
+	if err := sa.OpenNegotiationMulti("n1", []string{agents[1], agents[2]}, "bid", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Offer(offerFor(t, "n1", agents[0], 0, 100, privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	// First accept records consent; session stays open.
+	if ag, err := sb.Accept("n1"); err != nil || ag != nil {
+		t.Fatalf("partial accept: ag=%v err=%v", ag, err)
+	}
+	// The author cannot accept its own standing offer.
+	if _, err := sa.Accept("n1"); !errors.Is(err, ErrNotYourTurn) {
+		t.Fatalf("author accept: %v, want ErrNotYourTurn", err)
+	}
+	// A non-party cannot accept.
+	sd := c.Session("spiffe://swarmnet/a3")
+	if _, err := sd.Accept("n1"); !errors.Is(err, ErrNotParty) {
+		t.Fatalf("non-party accept: %v, want ErrNotParty", err)
+	}
+	ag, err := sc.Accept("n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ag == nil || ag.Price != 100 || len(ag.Parties) != 3 {
+		t.Fatalf("agreement = %+v", ag)
+	}
+	// Settlement needs all three attestations.
+	att := func(i int) *a2a.Attestation {
+		return attestFor("n1", fmt.Sprintf("spiffe://swarmnet/a%d", i), privs[i])
+	}
+	for i, s := range []*BoundSession{sa, sb, sc} {
+		if err := s.Settle("n1", att(i)); err != nil {
+			t.Fatal(err)
+		}
+		if i < 2 {
+			if st := c.Status().Negotiations[0].State; st != "agreed" {
+				t.Fatalf("state after attestation %d = %q, want agreed", i, st)
+			}
+		}
+	}
+	if st := c.Status().Negotiations[0].State; st != "settled" {
+		t.Fatalf("state = %q, want settled", st)
+	}
+}
+
+// A counter-offer resets consent: acceptances collected on the old
+// standing offer do not carry to the new one.
+func TestMultiPartyCounterReset(t *testing.T) {
+	c := NewCoordinator(audit.New())
+	privs, agents := registerFleet(t, c, 3)
+	sa := c.Session("spiffe://swarmnet/a0")
+	sb := c.Session("spiffe://swarmnet/a1")
+	sc := c.Session("spiffe://swarmnet/a2")
+
+	if err := sa.OpenNegotiationMulti("n1", []string{agents[1], agents[2]}, "bid", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Offer(offerFor(t, "n1", agents[0], 0, 100, privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sb.Accept("n1"); err != nil {
+		t.Fatal(err)
+	}
+	// Party 1 counters on its turn — its earlier accept is void.
+	if err := sb.Offer(offerFor(t, "n1", agents[1], 1, 90, privs[1])); err != nil {
+		t.Fatal(err)
+	}
+	if ag, err := sc.Accept("n1"); err != nil || ag != nil {
+		t.Fatalf("accept under new offer: ag=%v err=%v", ag, err)
+	}
+	ag, err := sa.Accept("n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ag == nil || ag.Price != 90 {
+		t.Fatalf("agreement = %+v, want price 90", ag)
+	}
+}
+
+// A bare-SPIFFE counterparty slot binds on its first signed offer.
+func TestMultiPartyPendingBind(t *testing.T) {
+	c := NewCoordinator(audit.New())
+	privs, agents := registerFleet(t, c, 3)
+	sa := c.Session("spiffe://swarmnet/a0")
+
+	if err := sa.OpenNegotiationMulti("n1", []string{"spiffe://swarmnet/a2", agents[1]}, "bid", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Offer(offerFor(t, "n1", agents[0], 0, 100, privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	// The pending slot is on move — agent a2 binds by offering.
+	sc := c.Session("spiffe://swarmnet/a2")
+	if err := sc.Offer(offerFor(t, "n1", agents[2], 1, 90, privs[2])); err != nil {
+		t.Fatal(err)
+	}
+	st := c.Status()
+	if st.Negotiations[0].Parties[1] != agents[2] {
+		t.Fatalf("pending slot did not bind: %+v", st.Negotiations[0].Parties)
+	}
+	// Round-robin continues to the registered responder.
+	sb := c.Session("spiffe://swarmnet/a1")
+	if err := sb.Offer(offerFor(t, "n1", agents[1], 2, 85, privs[1])); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// WithMaxNegParties bounds the session's consent surface.
+func TestMaxNegParties(t *testing.T) {
+	c := NewCoordinator(audit.New(), WithMaxNegParties(2))
+	_, agents := registerFleet(t, c, 4)
+	sa := c.Session("spiffe://swarmnet/a0")
+	if err := sa.OpenNegotiationMulti("n1", []string{agents[1], agents[2], agents[3]}, "bid", 0); !errors.Is(err, ErrTooManyParties) {
+		t.Fatalf("over-cap open: %v, want ErrTooManyParties", err)
+	}
+	if err := sa.OpenNegotiationMulti("n1", []string{agents[1], agents[2]}, "bid", 0); err != nil {
+		t.Fatalf("at-cap open: %v", err)
+	}
+	// A single counterparty via neg-mopen degrades to a bilateral open —
+	// same event, same semantics.
+	if err := sa.OpenNegotiationMulti("n2", []string{agents[1]}, "bid", 0); err != nil {
+		t.Fatalf("1-party mopen: %v", err)
+	}
+}
+
+// Multi-party state survives a crash: Restore rebuilds parties,
+// standing offer, and unanimous agreement from the audit log.
+func TestMultiPartyRestore(t *testing.T) {
+	l := audit.New()
+	c := NewCoordinator(l)
+	privs, agents := registerFleet(t, c, 3)
+	sa := c.Session("spiffe://swarmnet/a0")
+	sb := c.Session("spiffe://swarmnet/a1")
+	sc := c.Session("spiffe://swarmnet/a2")
+
+	if err := sa.OpenNegotiationMulti("n1", []string{agents[1], agents[2]}, "bid", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Offer(offerFor(t, "n1", agents[0], 0, 100, privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sb.Accept("n1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sc.Accept("n1"); err != nil {
+		t.Fatal(err)
+	}
+	for i, s := range []*BoundSession{sa, sb} {
+		if err := s.Settle("n1", attestFor("n1", fmt.Sprintf("spiffe://swarmnet/a%d", i), privs[i])); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	c2 := NewCoordinator(audit.New())
+	if err := c2.Restore(l); err != nil {
+		t.Fatal(err)
+	}
+	st := c2.Status().Negotiations[0]
+	if st.State != "agreed" || len(st.Parties) != 3 || st.Agreement == nil || len(st.Agreement.Parties) != 3 {
+		t.Fatalf("restored negotiation = %+v", st)
+	}
+	if len(st.SettledBy) != 2 {
+		t.Fatalf("restored settled_by = %+v", st.SettledBy)
+	}
+}
+
+// Fulfillment records anchor deliverables to post-agreement deals:
+// verified, replayed, and surfaced — evidence, not transition (ADR 0017).
+func TestFulfillment(t *testing.T) {
+	l := audit.New()
+	c := NewCoordinator(l)
+	privs, agents := registerFleet(t, c, 3)
+	sa := c.Session("spiffe://swarmnet/a0")
+	sb := c.Session("spiffe://swarmnet/a1")
+	sc := c.Session("spiffe://swarmnet/a2")
+
+	if err := sa.OpenNegotiation("n1", agents[1], "bid"); err != nil {
+		t.Fatal(err)
+	}
+	// Too early: bargaining hasn't produced an agreement.
+	if err := sb.Fulfill("n1", fulfillFor("n1", "spiffe://swarmnet/a1", "ipfs://d", privs[1])); !errors.Is(err, ErrNegNotOpen) {
+		t.Fatalf("pre-agreement fulfill: %v, want ErrNegNotOpen", err)
+	}
+	if err := sa.Offer(offerFor(t, "n1", agents[0], 0, 100, privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sb.Accept("n1"); err != nil {
+		t.Fatal(err)
+	}
+	// Non-party can't anchor evidence.
+	if err := sc.Fulfill("n1", fulfillFor("n1", "spiffe://swarmnet/a2", "x", privs[2])); !errors.Is(err, ErrNotParty) {
+		t.Fatalf("non-party fulfill: %v, want ErrNotParty", err)
+	}
+	// Provider anchors the deliverable; buyer anchors a receipt.
+	if err := sb.Fulfill("n1", fulfillFor("n1", "spiffe://swarmnet/a1", "ipfs://deliv", privs[1])); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Fulfill("n1", fulfillFor("n1", "spiffe://swarmnet/a0", "receipt:paid", privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	// Post-settle evidence still attaches.
+	if err := sa.Settle("n1", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := sb.Settle("n1", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := sb.Fulfill("n1", fulfillFor("n1", "spiffe://swarmnet/a1", "ipfs://deliv-v2", privs[1])); err != nil {
+		t.Fatal(err)
+	}
+	st := c.Status().Negotiations[0]
+	if len(st.Fulfillments) != 3 || st.State != "settled" {
+		t.Fatalf("fulfillments = %+v", st.Fulfillments)
+	}
+
+	c2 := NewCoordinator(audit.New())
+	if err := c2.Restore(l); err != nil {
+		t.Fatal(err)
+	}
+	card := c2.cards[agents[1]]
+	if got := c2.Status().Negotiations[0].Fulfillments; len(got) != 3 || got[0].URI != "ipfs://deliv" || !got[0].Verify(&card) {
+		t.Fatalf("restored fulfillments = %+v", got)
+	}
+}
+
+// A forged fulfillment signature is rejected and penalized like a
+// forged offer.
+func TestFulfillmentBadSig(t *testing.T) {
+	c := NewCoordinator(audit.New())
+	privs, agents := registerFleet(t, c, 2)
+	sa := c.Session("spiffe://swarmnet/a0")
+	sb := c.Session("spiffe://swarmnet/a1")
+	if err := sa.OpenNegotiation("n1", agents[1], "bid"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Offer(offerFor(t, "n1", agents[0], 0, 100, privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sb.Accept("n1"); err != nil {
+		t.Fatal(err)
+	}
+	f := fulfillFor("n1", "spiffe://swarmnet/a1", "x", privs[0]) // wrong key
+	if err := sb.Fulfill("n1", f); !errors.Is(err, ErrBadFulfillSig) {
+		t.Fatalf("forged fulfill: %v, want ErrBadFulfillSig", err)
+	}
+	f2 := fulfillFor("n1", "spiffe://swarmnet/a1", "x", privs[1])
+	f2.Peer = "spiffe://swarmnet/a0" // misclaimed identity
+	if err := sa.Fulfill("n1", f2); !errors.Is(err, ErrBadFulfillSig) {
+		t.Fatalf("misclaimed fulfill: %v, want ErrBadFulfillSig", err)
+	}
 }

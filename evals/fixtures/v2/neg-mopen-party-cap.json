@@ -1,0 +1,9 @@
+{
+  "id": "neg-mopen-party-cap",
+  "note": "The counterparty cap bounds a session's accept/attest surface — 3 responders against a cap of 2 is rejected.",
+  "agents": [{"cost": 5}, {"cost": 7}, {"cost": 9}, {"cost": 11}],
+  "options": {"max_neg_parties": 2},
+  "ops": [
+    {"op": "neg-mopen", "agent": 0, "parties": [1, 2, 3], "capability": "bid", "expect_error": "ErrTooManyParties"}
+  ]
+}

@@ -49,14 +49,17 @@ type FederationInfo struct {
 	RepMerges int        `json:"rep_merges"`
 }
 
-// NegotiationInfo is one bilateral negotiation as seen by the
-// coordinator: parties, lifecycle state, rounds, the standing offer's
-// price (if any), and the agreement once reached.
+// NegotiationInfo is one negotiation as seen by the coordinator:
+// parties, lifecycle state, rounds, the standing offer's price (if
+// any), and the agreement once reached. Parties lists bound agent IDs
+// ("" while a pending slot awaits its first offer); Peers lists party
+// SPIFFE IDs. Initiator/Responder retain the bilateral view.
 type NegotiationInfo struct {
 	ID         string         `json:"id"`
 	Initiator  string         `json:"initiator"`
 	Responder  string         `json:"responder"`
-	Peers      [2]string      `json:"peers"` // party SPIFFE IDs [initiator, responder]
+	Parties    []string       `json:"parties"` // bound agent IDs
+	Peers      []string       `json:"peers"`   // party SPIFFE IDs
 	Capability string         `json:"capability,omitempty"`
 	State      string         `json:"state"` // open|agreed|declined|expired
 	Rounds     int            `json:"rounds"`
@@ -64,11 +67,14 @@ type NegotiationInfo struct {
 	Deadline   *time.Time     `json:"deadline,omitempty"`
 	Agreement  *a2a.Agreement `json:"agreement,omitempty"`
 	// SettledBy lists the party SPIFFE IDs that have attested execution;
-	// state flips to "settled" once both parties attest.
+	// state flips to "settled" once every party attests.
 	SettledBy []string `json:"settled_by,omitempty"`
 	// Attestations are the signed execution claims — portable proofs a
 	// third party can verify offline against the parties' cards.
 	Attestations []a2a.Attestation `json:"attestations,omitempty"`
+	// Fulfillments are signed deliverable anchors (ADR 0017) —
+	// negotiation-bound proof linking the deal to actual work.
+	Fulfillments []a2a.Fulfillment `json:"fulfillments,omitempty"`
 	// DisputedBy/DisputeReason record a formal contestation (state
 	// "disputed"): which party raised it and why.
 	DisputedBy    string `json:"disputed_by,omitempty"`
@@ -124,21 +130,25 @@ func (c *Coordinator) Status() Status {
 		info := NegotiationInfo{
 			ID:         id,
 			Initiator:  n.initiator,
-			Responder:  n.responder,
-			Peers:      n.peers,
+			Responder:  n.responder(),
+			Parties:    append([]string{}, n.agents...),
+			Peers:      append([]string{}, n.parties...),
 			Capability: n.capability,
 			State:      n.state.String(),
 			Rounds:     n.offers,
 			Deadline:   deadline,
 			Agreement:  n.agreement,
 		}
-		for _, peer := range n.peers {
+		for _, peer := range n.parties {
 			if n.attested[peer] {
 				info.SettledBy = append(info.SettledBy, peer)
 			}
 			if att := n.attestSigs[peer]; att != nil {
 				info.Attestations = append(info.Attestations, *att)
 			}
+		}
+		for _, f := range n.fulfill {
+			info.Fulfillments = append(info.Fulfillments, *f)
 		}
 		info.DisputedBy = n.disputedBy
 		info.DisputeReason = n.disputeWhy
@@ -258,11 +268,12 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 				AuctionID: parts[0], WinnerID: parts[1],
 				ClearingPrice: clearing, TotalBids: total,
 			}
-		case "neg-open":
-			// Payload: neg|initiator|responder|capability[|deadline] —
-			// responder is a registered agent ID or a bare SPIFFE ID
-			// (pending responder); the optional deadline field predates
-			// TTL (4-part payloads decode with deadline 0).
+		case "neg-open", "neg-mopen":
+			// Payload: neg|initiator|responders|capability[|deadline] —
+			// responders is a comma-joined list (one entry for
+			// bilateral neg-open); each is a registered agent ID or a
+			// bare SPIFFE ID (pending party); the optional deadline
+			// field predates TTL (4-part payloads decode as never).
 			parts := strings.SplitN(string(ev.Payload), "|", 5)
 			if len(parts) < 4 {
 				continue
@@ -272,20 +283,27 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 				continue
 			}
 			n := &negotiation{
-				id: parts[0], initiator: parts[1],
-				peers: [2]string{ic.SPIFFEID, ""}, capability: parts[3],
+				id: parts[0], initiator: parts[1], capability: parts[3],
+				parties: []string{ic.SPIFFEID}, agents: []string{parts[1]},
 			}
 			if len(parts) == 5 {
 				if dl, err := strconv.ParseInt(parts[4], 10, 64); err == nil {
 					n.deadline = dl
 				}
 			}
-			if rc, ok2 := c.cards[parts[2]]; ok2 {
-				n.responder = parts[2]
-				n.peers[1] = rc.SPIFFEID
-			} else if a2a.ValidSPIFFE(parts[2]) {
-				n.peers[1] = parts[2]
-			} else {
+			okAll := true
+			for _, r := range strings.Split(parts[2], ",") {
+				if rc, ok2 := c.cards[r]; ok2 {
+					n.agents = append(n.agents, r)
+					n.parties = append(n.parties, rc.SPIFFEID)
+				} else if a2a.ValidSPIFFE(r) {
+					n.agents = append(n.agents, "")
+					n.parties = append(n.parties, r)
+				} else {
+					okAll = false
+				}
+			}
+			if !okAll {
 				continue
 			}
 			c.negotiations[parts[0]] = n
@@ -298,12 +316,14 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 			if n == nil || n.state != negOpen {
 				continue
 			}
-			if n.turn == 1 && n.responder == "" {
-				n.responder = o.AgentID // pending responder binds on first offer
+			if n.agents[n.turn] == "" {
+				n.agents[n.turn] = o.AgentID // pending party binds on first offer
 			}
 			n.standing = &o
+			n.standingBy = n.parties[n.turn]
+			n.accepts = map[string]bool{n.parties[n.turn]: true}
 			n.offers++
-			n.turn = 1 - n.turn
+			n.turn = (n.turn + 1) % len(n.parties)
 		case "neg-relay":
 			// Payload: peer|neg|agent — relayed offer counter.
 			parts := strings.Split(string(ev.Payload), "|")
@@ -319,9 +339,22 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 			if n == nil || n.standing == nil {
 				continue
 			}
+			// Reconstruct unanimous-consent: the acceptor's SPIFFE is
+			// looked up via its agent ID; agreement forms once every
+			// party has accepted the standing offer.
+			if n.accepts == nil {
+				n.accepts = map[string]bool{n.standingBy: true}
+			}
+			if card, ok := c.cards[parts[1]]; ok {
+				n.accepts[card.SPIFFEID] = true
+			}
+			if len(n.accepts) < len(n.parties) {
+				continue
+			}
 			n.state = negAgreed
 			n.agreement = &a2a.Agreement{
-				NegotiationID: n.id, InitiatorID: n.initiator, ResponderID: n.responder,
+				NegotiationID: n.id, InitiatorID: n.initiator, ResponderID: n.responder(),
+				Parties:    append([]string{}, n.agents...),
 				Capability: n.capability, Price: n.standing.Price,
 				Terms: n.standing.Terms, Rounds: n.offers,
 			}
@@ -352,10 +385,38 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 						n.attestSigs[sp] = &a2a.Attestation{NegotiationID: parts[0], Peer: sp, Signature: sig}
 					}
 				}
-				if n.state == negAgreed && n.attested[n.peers[0]] && n.attested[n.peers[1]] {
-					n.state = negSettled
+				if n.state == negAgreed {
+					all := true
+					for _, p := range n.parties {
+						if !n.attested[p] {
+							all = false
+						}
+					}
+					if all {
+						n.state = negSettled
+					}
 				}
 			}
+		case "neg-fulfill":
+			// Payload: neg|peer|hash-hex|uri-hex|sig-hex — reattach the
+			// deliverable anchor on post-agreement states.
+			parts := strings.SplitN(string(ev.Payload), "|", 5)
+			if len(parts) != 5 {
+				continue
+			}
+			n := c.negotiations[parts[0]]
+			if n == nil || (n.state != negAgreed && n.state != negSettled && n.state != negDisputed) {
+				continue
+			}
+			hash, err1 := hex.DecodeString(parts[2])
+			uri, err2 := hex.DecodeString(parts[3])
+			sig, err3 := hex.DecodeString(parts[4])
+			if err1 != nil || err2 != nil || err3 != nil || len(hash) != 32 {
+				continue
+			}
+			f := &a2a.Fulfillment{NegotiationID: parts[0], Peer: parts[1], URI: string(uri), Signature: sig}
+			copy(f.Hash[:], hash)
+			n.fulfill = append(n.fulfill, f)
 		case "neg-dispute":
 			parts := strings.SplitN(string(ev.Payload), "|", 3)
 			if len(parts) != 3 {

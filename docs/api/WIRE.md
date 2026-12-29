@@ -46,16 +46,21 @@ verified against the **attesting party's** registered card key.
 | `cancel` | `auction` | opener-gated cancel (live only) |
 | `close` | `auction` | force close reveal phase |
 
-### Negotiations (bilateral, signed offers)
+### Negotiations (2–9 parties, signed offers — ADR 0016)
 State: `open → agreed → settled|disputed`; `open → declined|expired`.
+Offers are turn-gated round-robin through the party list; any non-author
+party may `neg-accept` the standing offer — `agreed` forms on unanimous
+consent; a counter-offer resets acceptances.
 | op | fields | effect |
 |---|---|---|
-| `neg-open` | `neg`, `offer` | open w/ signed offer (dup-gated, `-max-neg` cap) |
-| `neg-offer` | `neg`, `offer` | counter-offer; ed25519 sig over `negID|price|nonce` |
-| `neg-accept` | `neg` | party-accept standing offer → `agreed` + `Agreement` |
+| `neg-open` | `neg`, `agent`, `capability`? | bilateral open (dup-gated, `-max-neg` cap) |
+| `neg-mopen` | `neg`, `parties[]`, `capability`? | multi-party open; responders = agent or bare-SPIFFE IDs (`-max-neg-parties` cap) |
+| `neg-offer` | `neg`, `offer` | counter-offer; ed25519 sig over `negID|round|agent|price|terms` |
+| `neg-accept` | `neg` | consent to standing offer → `agreed` + `Agreement` when unanimous |
 | `neg-decline` | `neg` | terminal decline |
-| `neg-settle` | `neg`, `attestation` | signed execution attestation → `settled` when both attest |
+| `neg-settle` | `neg`, `attestation` | signed execution attestation → `settled` when all parties attest |
 | `neg-dispute` | `neg`, `reason` | terminal contestation; reason hex-encoded in audit payload |
+| `neg-fulfill` | `neg`, `fulfillment` | signed deliverable anchor `negID|peer|hash|uri` — evidence on post-agreement states (ADR 0017) |
 
 ### Federation (peer coordinators only)
 | op | fields | effect |

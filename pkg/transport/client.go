@@ -150,6 +150,15 @@ func (c *Client) OpenNegotiation(id, responderAgentID, capability string) error 
 	return err
 }
 
+// OpenNegotiationMulti declares a negotiation between the caller's
+// registered agent and 2+ counterparties (ADR 0016). Each party is an
+// agent ID or a bare SPIFFE ID pending a card; order fixes the
+// round-robin offer order. A 0 TTL uses the coordinator default.
+func (c *Client) OpenNegotiationMulti(id string, responders []string, capability string, ttl time.Duration) error {
+	_, err := c.call(request{Op: "neg-mopen", Neg: id, Parties: responders, Capability: capability, TTL: int64(ttl)})
+	return err
+}
+
 // Offer extends a negotiation with a signed offer — valid on the caller's
 // turn only; the coordinator enforces round numbering and alternation.
 func (c *Client) Offer(o *a2a.Offer) error {
@@ -222,6 +231,15 @@ func (c *Client) Status() (*auction.Status, error) {
 // for off-protocol resolution.
 func (c *Client) DisputeNegotiation(id, reason string) error {
 	_, err := c.call(request{Op: "neg-dispute", Neg: id, Reason: reason})
+	return err
+}
+
+// FulfillNegotiation anchors a signed deliverable record to a
+// post-agreement negotiation — the fulfillment bridge (ADR 0017).
+// Records are evidence, not transitions: a third party can verify the
+// deliverable hash offline against the fulfilling party's card.
+func (c *Client) FulfillNegotiation(id string, f *a2a.Fulfillment) error {
+	_, err := c.call(request{Op: "neg-fulfill", Neg: id, Fulfill: f})
 	return err
 }
 

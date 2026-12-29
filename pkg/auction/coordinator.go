@@ -66,12 +66,13 @@ type Coordinator struct {
 	relayCount map[string]int  // relayed entries admitted, per peer SPIFFE
 	repMerges  int             // reputation snapshots merged
 
-	negotiations map[string]*negotiation // bilateral offer/counter-offer sessions
-	maxNegRounds int                     // offer cap per negotiation (WithMaxNegRounds)
-	negTTL       time.Duration           // per-negotiation time-to-live, 0 = never (WithNegTTL)
-	auctionTTL   time.Duration           // per-auction time-to-live, 0 = never (WithAuctionTTL)
-	openers      map[string]string       // auctionID → SPIFFE ID that opened it ("" = unbound/in-process)
-	admins       map[string]bool         // SPIFFE IDs allowed to close any auction
+	negotiations  map[string]*negotiation // bilateral offer/counter-offer sessions
+	maxNegRounds  int                     // offer cap per negotiation (WithMaxNegRounds)
+	maxNegParties int                     // counterparty cap per negotiation (WithMaxNegParties)
+	negTTL        time.Duration           // per-negotiation time-to-live, 0 = never (WithNegTTL)
+	auctionTTL    time.Duration           // per-auction time-to-live, 0 = never (WithAuctionTTL)
+	openers       map[string]string       // auctionID → SPIFFE ID that opened it ("" = unbound/in-process)
+	admins        map[string]bool         // SPIFFE IDs allowed to close any auction
 }
 
 type Option func(*Coordinator)
@@ -152,10 +153,11 @@ func NewCoordinator(l *audit.Log, opts ...Option) *Coordinator {
 		relayPeers: map[string]bool{},
 		relayCount: map[string]int{},
 
-		negotiations: map[string]*negotiation{},
-		maxNegRounds: 32,
-		openers:      map[string]string{},
-		admins:       map[string]bool{},
+		negotiations:  map[string]*negotiation{},
+		maxNegRounds:  32,
+		maxNegParties: 8,
+		openers:       map[string]string{},
+		admins:        map[string]bool{},
 	}
 	for _, o := range opts {
 		o(c)

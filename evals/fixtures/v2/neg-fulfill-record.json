@@ -1,0 +1,16 @@
+{
+  "id": "neg-fulfill-record",
+  "note": "Fulfillment anchors deliverables post-agreement — rejected while bargaining, accepted on agreed and settled deals.",
+  "agents": [{"cost": 5}, {"cost": 7}],
+  "ops": [
+    {"op": "neg-open", "agent": 0, "counter": 1, "capability": "bid"},
+    {"op": "neg-fulfill", "agent": 1, "hash": "1111111111111111111111111111111111111111111111111111111111111111", "expect_error": "ErrNegNotOpen"},
+    {"op": "neg-offer", "agent": 0, "round": 0, "price": 100},
+    {"op": "neg-accept", "agent": 1, "expect": {"agreement_price": 100}},
+    {"op": "neg-fulfill", "agent": 1, "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "uri": "ipfs://deliverable-v1"},
+    {"op": "neg-fulfill", "agent": 0, "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "uri": "receipt:paid-in-full"},
+    {"op": "neg-settle", "agent": 0, "signed": true},
+    {"op": "neg-settle", "agent": 1, "signed": true},
+    {"op": "neg-fulfill", "agent": 1, "hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "uri": "ipfs://deliverable-v2"}
+  ]
+}

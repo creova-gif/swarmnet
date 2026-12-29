@@ -96,9 +96,10 @@ federation, resource caps), and `docs/adr/` for design decisions.
 
 ## Negotiation
 
-Beyond single-shot auctions, two registered agents can negotiate
-directly — signed offers and counter-offers alternating through the
-coordinator until one side accepts or walks away (ADR 0007):
+Beyond single-shot auctions, two or more registered agents can
+negotiate directly — signed offers and counter-offers rotating
+round-robin through the coordinator until every party accepts or one
+walks away (ADR 0007, ADR 0016):
 
 ```sh
 # agent-0 opens a negotiation with agent-1 over the "bid" capability
@@ -121,13 +122,24 @@ go run ./cmd/agent ... -op neg-settle -neg deal-1   # from agent-1 (signs with -
 go run ./cmd/agent ... -op neg-dispute -neg deal-1 -reason "delivered late"
 ```
 
-The coordinator enforces strict turn alternation and verifies every
+The coordinator enforces round-robin turn order and verifies every
 offer signature (forged offers decay reputation); `WithMaxNegRounds`
 bounds non-converging sessions and `WithNegTTL` / `neg-open -ttl`
 bounds silent ones — the deadline is log-recorded so replay expires
 identically. Every transition is audit-logged and survives crash
 recovery; `status` shows parties, rounds, deadlines, agreements,
 attestations, and dispute records.
+
+`neg-mopen` opens a session with 2+ counterparties (`-parties
+agent-1,agent-2` — agent IDs or bare `spiffe://` pending slots):
+offers rotate round-robin, `neg-accept` collects consent, and the
+agreement forms only when every party accepts — a counter-offer
+resets acceptances (ADR 0016). Once agreed, `neg-fulfill` anchors a
+signed deliverable record — the deliverable's SHA-256 digest plus an
+optional locator — onto the deal, and keeps accepting evidence on
+`settled` and `disputed` states: the ledger links the deal to actual
+work, verifiable offline against the fulfilling party's card
+(ADR 0017).
 
 Negotiation also reaches across trust domains: `neg-open` accepts a
 bare `spiffe://` counterparty (a pending responder that binds on its

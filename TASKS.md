@@ -91,6 +91,15 @@
 
 - [x] `WithNegTTL` coordinator default + per-`neg-open` TTL override (`request.TTL`, `Client.OpenNegotiationTTL`, `agent -op neg-open -neg-ttl`): absolute deadline in the `neg-open` audit payload (5-field, 4-field legacy decodes as never), touch-expire on ops, `SweepNegotiations` + `swarmnetd -neg-ttl` 30 s sweeper, `Deadline` on `NegotiationInfo`/console, `neg-expire` audit event replayed (ADR 0010) — `TestNegotiationTTL`, `neg-ttl-expired` fixture (20 v2 fixtures)
 
+## Multi-party negotiation + fulfillment bridge — done 2026-12-29
+
+- [x] `negotiation` generalized to n-party (`parties`/`agents` parallel slots): `neg-mopen` wire op + `agent -op neg-mopen -parties a,b` + `Client.OpenNegotiationMulti` — round-robin offers, unanimous-consent accept (counter-offer resets acceptances), all-party settle attestation, any-party decline/dispute; `WithMaxNegParties` (default 8) / `-max-neg-parties`; `a2a.Agreement.Parties` (ADR 0016) — `TestMultiParty*`
+- [x] Pending-party slots: bare-SPIFFE counterparties bind agent identity + capability-check at first offer, per slot — `TestMultiPartyPendingBind`
+- [x] `a2a.Fulfillment` + `neg-fulfill` op: signed deliverable anchor (SHA-256 digest + optional locator) on post-agreement states — evidence, not transition; verified against party card, replayed, surfaced via `Status().Negotiations[].Fulfillments` (ADR 0017) — `TestFulfillment`, `TestFulfillmentBadSig`
+- [x] `NegotiationInfo.Peers` generalized to `[]string` + `Parties` (bound agents); console renders full party chain; `neg-pull` party-gates on the full set
+- [x] Replay: `neg-mopen` + `neg-fulfill` restore deterministically — `TestMultiPartyRestore`, `TestMultiPartyFulfillOverMTLS`
+- [x] 5 evals v2 fixtures: `neg-mopen-unanimous`, `neg-mopen-counter-reset`, `neg-mopen-pending-party`, `neg-fulfill-record`, `neg-mopen-party-cap` — 28 fixtures total
+
 ## Queued — needs decisions
 
 - [x] Live LLM baseline executed against local Ollama `medgemma:4b` (OpenAI-compatible endpoint, temperature 0): laboratory tier — 53.6% cost savings vs live LLM, 100% vs 0% award accuracy, 100 tasks seed 42 → `benchmarks/results/latest-laboratory.json` (process-power M3). Frontier-model rerun still possible via `OPENAI_API_KEY`.

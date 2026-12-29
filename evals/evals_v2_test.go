@@ -3,6 +3,7 @@ package evals
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,9 +41,13 @@ type opSpec struct {
 	Terms         string       `json:"terms"`
 	Capability    string       `json:"capability"`
 	Auction       string       `json:"auction"`
-	Neg           string       `json:"neg"`    // negotiation ID (neg-* ops)
-	Signed        bool         `json:"signed"` // sign a settle attestation (neg-settle)
-	Reason        string       `json:"reason"` // contestation reason (neg-dispute)
+	Neg           string       `json:"neg"`           // negotiation ID (neg-* ops)
+	Signed        bool         `json:"signed"`        // sign a settle attestation (neg-settle)
+	Reason        string       `json:"reason"`        // contestation reason (neg-dispute)
+	Parties       []int        `json:"parties"`       // counterparty agent indexes (neg-mopen)
+	PartySPIFFEs  []string     `json:"party_spiffes"` // pending counterparty SPIFFEs (neg-mopen)
+	Hash          string       `json:"hash"`          // deliverable digest hex (neg-fulfill)
+	URI           string       `json:"uri"`           // deliverable locator (neg-fulfill)
 	ExpectErr     string       `json:"expect_error"`
 	Expect        *expectBlock `json:"expect"`
 }
@@ -58,10 +63,11 @@ type fixtureV2 struct {
 	Note    string      `json:"note"`
 	Agents  []agentSpec `json:"agents"`
 	Options struct {
-		TrustDomain  string `json:"trust_domain"`
-		MaxBids      int    `json:"max_bids"`
-		MaxOpen      int    `json:"max_open"`
-		MaxNegRounds int    `json:"max_neg_rounds"`
+		TrustDomain   string `json:"trust_domain"`
+		MaxBids       int    `json:"max_bids"`
+		MaxOpen       int    `json:"max_open"`
+		MaxNegRounds  int    `json:"max_neg_rounds"`
+		MaxNegParties int    `json:"max_neg_parties"`
 	} `json:"options"`
 	Ops []opSpec `json:"ops"`
 }
@@ -89,6 +95,8 @@ var errByName = map[string]error{
 	"ErrBadOfferSig":       auction.ErrBadOfferSig,
 	"ErrNoStandingOffer":   auction.ErrNoStandingOffer,
 	"ErrNegExpired":        auction.ErrNegExpired,
+	"ErrBadFulfillSig":     auction.ErrBadFulfillSig,
+	"ErrTooManyParties":    auction.ErrTooManyParties,
 }
 
 func loadFixturesV2(t *testing.T) []fixtureV2 {
@@ -149,6 +157,9 @@ func TestEdgeCaseFixturesV2(t *testing.T) {
 			}
 			if fx.Options.MaxNegRounds > 0 {
 				opts = append(opts, auction.WithMaxNegRounds(fx.Options.MaxNegRounds))
+			}
+			if fx.Options.MaxNegParties > 0 {
+				opts = append(opts, auction.WithMaxNegParties(fx.Options.MaxNegParties))
 			}
 			c := auction.NewCoordinator(l, opts...)
 
@@ -225,6 +236,13 @@ func TestEdgeCaseFixturesV2(t *testing.T) {
 						counter = agentID(o.Counter)
 					}
 					checkErr(t, sess.OpenNegotiationTTL(negID(o), counter, o.Capability, time.Duration(o.TTLNanos)), o.ExpectErr)
+				case "neg-mopen":
+					sess := c.Session(spiffes[o.Agent])
+					rs := append([]string{}, o.PartySPIFFEs...)
+					for _, i := range o.Parties {
+						rs = append(rs, agentID(i))
+					}
+					checkErr(t, sess.OpenNegotiationMulti(negID(o), rs, o.Capability, time.Duration(o.TTLNanos)), o.ExpectErr)
 				case "neg-offer":
 					sess := c.Session(spiffes[o.Agent])
 					checkErr(t, sess.Offer(offerFor(o)), o.ExpectErr)
@@ -235,8 +253,10 @@ func TestEdgeCaseFixturesV2(t *testing.T) {
 					if err != nil {
 						continue
 					}
-					if o.Expect != nil && ag.Price != o.Expect.AgreementPrice {
-						t.Fatalf("op %d: agreement price = %v, want %v", j, ag.Price, o.Expect.AgreementPrice)
+					if o.Expect != nil && o.Expect.AgreementPrice != 0 {
+						if ag == nil || ag.Price != o.Expect.AgreementPrice {
+							t.Fatalf("op %d: agreement price = %v, want %v", j, ag, o.Expect.AgreementPrice)
+						}
 					}
 				case "neg-decline":
 					sess := c.Session(spiffes[o.Agent])
@@ -252,6 +272,19 @@ func TestEdgeCaseFixturesV2(t *testing.T) {
 				case "neg-dispute":
 					sess := c.Session(spiffes[o.Agent])
 					checkErr(t, sess.Dispute(negID(o), o.Reason), o.ExpectErr)
+				case "neg-fulfill":
+					sess := c.Session(spiffes[o.Agent])
+					var h [32]byte
+					if o.Hash != "" {
+						hb, err := hex.DecodeString(o.Hash)
+						if err != nil || len(hb) != 32 {
+							t.Fatalf("op %d: bad fulfillment hash", j)
+						}
+						copy(h[:], hb)
+					}
+					f := &a2a.Fulfillment{NegotiationID: negID(o), Peer: spiffes[o.Agent], Hash: h, URI: o.URI}
+					f.Sign(privs[o.Agent])
+					checkErr(t, sess.Fulfill(negID(o), f), o.ExpectErr)
 				case "open":
 					checkErr(t, c.OpenTTL(auctionOf(o), o.Capability, time.Duration(o.TTLNanos)), o.ExpectErr)
 				case "commit":

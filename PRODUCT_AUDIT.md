@@ -37,3 +37,9 @@
 4. Console: two-column grid with no responsive collapse below ~700px;
    audit feed has no row cap per section on very small screens
 5. PRODUCT.md missing (created this session) — impeccable context anchor
+
+## Update — brand & marketing landed
+Paper kit authored (56 `--sn-*` tokens, 4 boards); DESIGN.md handoff;
+`docs/assets/mark.svg` + `og.png` (1200×630); console reskinned to the
+ink-board + seal system; `site/index.html` landing page built from the
+designed hero — all claims honest (real ops, real benchmark figure).

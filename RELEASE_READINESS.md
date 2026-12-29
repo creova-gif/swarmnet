@@ -10,7 +10,7 @@ accordingly.
 | 2 Architecture | PASS | documented (OVERVIEW + 15 ADRs); contracts sound (wire ref + evals conformance); replay-verified audit |
 | 3 Brand | PASS | "Ledger" kit authored in CREOVA Arsenal (4 boards, 56 tokens); applied: mark.svg, DESIGN.md handoff, console reskin, README mark |
 | 4 UI/UX | PASS | sole UI = ops console; audited via impeccable; responsive collapse, alert semantics, contrast, event styling fixed |
-| 5 Marketing | PARTIAL | README is substantive (problem/protocol/verify/benchmarks); moat docs exist. No site — same owner decision as brand. Early-traction = OSS adoption path, not sales |
+| 5 Marketing | PASS (one dep) | `site/index.html` — designed landing implementing the Ledger kit (hero, protocol lifecycles, wire-ops table, benchmark evidence, quickstart); `docs/assets/og.png` 1200×630 social card exported from Paper. Remaining dep: owner enables GitHub Pages on `site/` or hosts it |
 | 6 Repository | PASS | professional structure, CI (vet/race/fuzz/ee-boundary/secrets/gofmt), templates, licenses, ADR index, changelog, releases |
 | 7 Quality | PASS | go vet + test -race green; 60s decode fuzz in CI; 23 fixtures; live SPIRE smoke verified |
 | 8 Release | PASS | v0.7.0/v0.8.0 tagged + GitHub releases published; changes land on main with clean history |

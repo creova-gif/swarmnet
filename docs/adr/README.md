@@ -22,3 +22,4 @@ Format: context → decision → consequences → alternatives. Add one ADR per
 significant design choice, per `AGENTS.md`.
 | 0016 | [Multi-party negotiation](0016-multiparty-negotiation.md) | Accepted |
 | 0017 | [Fulfillment records](0017-fulfillment-records.md) | Accepted |
+| 0018 | [Agreement→fulfillment-auction chaining](0018-agreement-fulfillment-chaining.md) | Accepted |

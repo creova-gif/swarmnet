@@ -50,6 +50,8 @@ global state, no chain, no token.
 Auction: `open → (commits) → (reveals) → closed|cancelled|expired`
 Negotiation: `open → agreed → settled|disputed`
               `open → declined|expired`
+              `agreed|settled` → `neg-chain` → bound execution auction
+              (capability inherited, agreed price = reveal reserve)
 
 ## Failure & recovery
 

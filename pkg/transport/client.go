@@ -243,6 +243,14 @@ func (c *Client) FulfillNegotiation(id string, f *a2a.Fulfillment) error {
 	return err
 }
 
+// ChainNegotiation opens an execution auction bound to a post-agreement
+// negotiation (ADR 0018): the auction inherits the agreement's
+// capability and enforces the agreed price as a reserve ceiling.
+func (c *Client) ChainNegotiation(id, auctionID string) error {
+	_, err := c.call(request{Op: "neg-chain", Neg: id, Auction: auctionID})
+	return err
+}
+
 // Cancel retires an open auction without settlement (opener or admin only).
 func (c *Client) Cancel(auctionID string) error {
 	_, err := c.call(request{Op: "cancel", Auction: auctionID})

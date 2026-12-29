@@ -76,6 +76,7 @@ type negotiation struct {
 	fulfill    []*a2a.Fulfillment          // signed deliverable anchors (ADR 0017)
 	disputedBy string                      // party SPIFFE that raised the dispute
 	disputeWhy string                      // contestation reason
+	chained    []string                    // execution auctions spawned from the agreement (ADR 0018)
 	deadline   int64                       // unix-nano expiry; 0 = never (WithNegTTL)
 }
 
@@ -542,6 +543,40 @@ func (c *Coordinator) fulfill(peer, id string, f *a2a.Fulfillment) error {
 	return nil
 }
 
+// chain opens an execution auction bound to a post-agreement
+// negotiation (ADR 0018). The auction inherits the agreement's
+// capability and enforces the agreed price as a reserve ceiling —
+// reveals above it are rejected (ErrBidOverReserve). The calling party
+// becomes the auction opener; agreed and settled negotiations admit
+// chaining, disputed/declined/expired/open do not. Successive chains
+// spawn successive execution rounds.
+func (c *Coordinator) chain(peer, id, auctionID string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n, ok := c.negotiations[id]
+	if !ok || (n.state != negAgreed && n.state != negSettled) {
+		return ErrNegNotOpen
+	}
+	c.touchExpire(n)
+	if n.state == negExpired {
+		return ErrNegExpired
+	}
+	if n.partyIndex(peer) < 0 {
+		return ErrNotParty
+	}
+	if n.agreement == nil {
+		return ErrNegNotOpen
+	}
+	if err := c.openAuctionLocked(auctionID, n.agreement.Capability, peer, c.auctionTTL); err != nil {
+		return err
+	}
+	c.reserves[auctionID] = n.agreement.Price
+	c.chainedFrom[auctionID] = id
+	n.chained = append(n.chained, auctionID)
+	c.Log.Append("neg-chain", []byte(fmt.Sprintf("%s|%s|%s|%f", id, auctionID, peer, n.agreement.Price)))
+	return nil
+}
+
 // BoundSession negotiation ops — every op binds to the transport-attested
 // SPIFFE identity, so only the negotiation's parties can act on it.
 
@@ -602,6 +637,13 @@ func (s *BoundSession) Dispute(id, reason string) error {
 // negotiation — portable proof linking the deal to actual work.
 func (s *BoundSession) Fulfill(id string, f *a2a.Fulfillment) error {
 	return s.c.fulfill(s.peer, id, f)
+}
+
+// Chain opens an execution auction bound to this negotiation's
+// agreement — capability inherited, agreed price enforced as the
+// reserve ceiling, caller recorded as the auction opener (ADR 0018).
+func (s *BoundSession) Chain(id, auctionID string) error {
+	return s.c.chain(s.peer, id, auctionID)
 }
 
 // OutboundOffer validates an offer this session's agent wants forwarded

@@ -18,6 +18,7 @@ moats:
       - "Contract-Net sealed-bid Vickrey auction coordinator (commit-reveal)"
       - "Multi-party offer/counter-offer negotiation — round-robin signed turns, unanimous-consent agreements, all-party settlement attestation (ADR 0007, 0016)"
       - "Signed fulfillment records anchoring deliverables to agreed deals — the fulfillment bridge (ADR 0017)"
+      - "Agreement→execution chaining: neg-chain spawns a bound auction inheriting the deal's capability with the negotiated price as an enforced reserve ceiling (ADR 0018)"
       - "Byzantine-resilient quorum verifier (n-f threshold, equivocation detection)"
       - "Append-only hash-chained audit log with verification"
     implementation_status: "Working prototype: sealed-bid auction, quorum consensus, and tamper-evident audit log implemented in Go and covered by tests; requires production workload hardening"

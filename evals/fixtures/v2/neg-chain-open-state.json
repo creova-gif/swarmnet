@@ -1,0 +1,15 @@
+{
+  "id": "neg-chain-open-state",
+  "note": "Chaining requires a formed agreement — an open negotiation has no price or terms to bind, and a declined one is terminal.",
+  "agents": [
+    {"cost": 5},
+    {"cost": 7}
+  ],
+  "ops": [
+    {"op": "neg-open", "agent": 0, "counter": 1, "capability": "bid"},
+    {"op": "neg-chain", "agent": 0, "auction": "exec-early", "expect_error": "ErrNegNotOpen"},
+    {"op": "neg-offer", "agent": 0, "round": 0, "price": 60},
+    {"op": "neg-decline", "agent": 1},
+    {"op": "neg-chain", "agent": 0, "auction": "exec-dead", "expect_error": "ErrNegNotOpen"}
+  ]
+}

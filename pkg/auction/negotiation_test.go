@@ -1010,3 +1010,173 @@ func TestFulfillmentBadSig(t *testing.T) {
 		t.Fatalf("misclaimed fulfill: %v, want ErrBadFulfillSig", err)
 	}
 }
+
+// A party chains a post-agreement negotiation to an execution auction:
+// the auction inherits the agreement's capability, the agreed price
+// becomes a reserve ceiling, and the link is visible from both sides.
+func TestNegotiationChain(t *testing.T) {
+	c := NewCoordinator(audit.New())
+	privs, agents := registerFleet(t, c, 4)
+	sa := c.Session("spiffe://swarmnet/a0")
+	sb := c.Session("spiffe://swarmnet/a1")
+	sc := c.Session("spiffe://swarmnet/a2")
+
+	if err := sa.OpenNegotiation("n1", agents[1], "bid"); err != nil {
+		t.Fatal(err)
+	}
+	// No agreement yet — nothing to bind.
+	if err := sa.Chain("n1", "exec-1"); !errors.Is(err, ErrNegNotOpen) {
+		t.Fatalf("chain on open: %v, want ErrNegNotOpen", err)
+	}
+	if err := sa.Offer(offerFor(t, "n1", agents[0], 0, 100, privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	if err := sb.Offer(offerFor(t, "n1", agents[1], 1, 80, privs[1])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sa.Accept("n1"); err != nil {
+		t.Fatal(err)
+	}
+	// A non-party cannot chain.
+	if err := sc.Chain("n1", "exec-x"); !errors.Is(err, ErrNotParty) {
+		t.Fatalf("non-party chain: %v, want ErrNotParty", err)
+	}
+	// Either party may chain; each becomes the spawned auction's opener.
+	if err := sa.Chain("n1", "exec-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sb.Chain("n1", "exec-2"); err != nil {
+		t.Fatal(err)
+	}
+
+	st := c.Status()
+	var ni *NegotiationInfo
+	for i := range st.Negotiations {
+		if st.Negotiations[i].ID == "n1" {
+			ni = &st.Negotiations[i]
+		}
+	}
+	if ni == nil || len(ni.Chained) != 2 {
+		t.Fatalf("chained = %+v", ni)
+	}
+	linked := map[string]bool{}
+	for _, a := range st.Auctions {
+		if a.Negotiation != "n1" || a.Reserve == nil || *a.Reserve != 80 {
+			t.Fatalf("auction link = %+v", a)
+		}
+		if a.Capability != "bid" || a.Opener == "" {
+			t.Fatalf("chained auction terms = %+v", a)
+		}
+		linked[a.ID] = true
+	}
+	if !linked["exec-1"] || !linked["exec-2"] {
+		t.Fatalf("auctions = %+v", st.Auctions)
+	}
+
+	// Reserve ceiling: an over-reserve reveal is rejected without penalty.
+	sd := c.Session("spiffe://swarmnet/a3")
+	b1 := bidFor(t, "exec-1", agents[2], 70, privs[2])
+	b2 := bidFor(t, "exec-1", agents[3], 90, privs[3])
+	if err := sc.Commit("exec-1", agents[2], b1.Commitment()); err != nil {
+		t.Fatal(err)
+	}
+	if err := sd.Commit("exec-1", agents[3], b2.Commitment()); err != nil {
+		t.Fatal(err)
+	}
+	if err := sc.Reveal(b1); err != nil {
+		t.Fatal(err)
+	}
+	if err := sd.Reveal(b2); !errors.Is(err, ErrBidOverReserve) {
+		t.Fatalf("over-reserve reveal: %v, want ErrBidOverReserve", err)
+	}
+	res, err := sa.Close("exec-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.WinnerID != agents[2] || res.ClearingPrice != 70 {
+		t.Fatalf("result = %+v", res)
+	}
+	// The chained auction is party-opened: a non-party cannot close exec-2.
+	if _, err := sc.Close("exec-2"); !errors.Is(err, ErrPeerMismatch) {
+		t.Fatalf("non-opener close: %v, want ErrPeerMismatch", err)
+	}
+}
+
+// Chaining a disputed negotiation is rejected — contested terms do not
+// silently source fresh execution.
+func TestNegotiationChainDisputed(t *testing.T) {
+	c := NewCoordinator(audit.New())
+	privs, agents := registerFleet(t, c, 2)
+	sa := c.Session("spiffe://swarmnet/a0")
+	sb := c.Session("spiffe://swarmnet/a1")
+	if err := sa.OpenNegotiation("n1", agents[1], "bid"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Offer(offerFor(t, "n1", agents[0], 0, 60, privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sb.Accept("n1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Dispute("n1", "mismatch"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sb.Chain("n1", "exec-1"); !errors.Is(err, ErrNegNotOpen) {
+		t.Fatalf("chain on disputed: %v, want ErrNegNotOpen", err)
+	}
+}
+
+// The chain link and reserve ceiling survive an audit-log restore.
+func TestNegotiationChainRestore(t *testing.T) {
+	l := audit.New()
+	c := NewCoordinator(l)
+	privs, agents := registerFleet(t, c, 2)
+	sa := c.Session("spiffe://swarmnet/a0")
+	sb := c.Session("spiffe://swarmnet/a1")
+	if err := sa.OpenNegotiation("n1", agents[1], "bid"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Offer(offerFor(t, "n1", agents[0], 0, 55, privs[0])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sb.Accept("n1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sa.Chain("n1", "exec-1"); err != nil {
+		t.Fatal(err)
+	}
+
+	c2 := NewCoordinator(audit.New())
+	if err := c2.Restore(l); err != nil {
+		t.Fatal(err)
+	}
+	st := c2.Status()
+	var ni *NegotiationInfo
+	for i := range st.Negotiations {
+		if st.Negotiations[i].ID == "n1" {
+			ni = &st.Negotiations[i]
+		}
+	}
+	if ni == nil || len(ni.Chained) != 1 || ni.Chained[0] != "exec-1" {
+		t.Fatalf("restored chained = %+v", ni)
+	}
+	var ai *AuctionInfo
+	for i := range st.Auctions {
+		if st.Auctions[i].ID == "exec-1" {
+			ai = &st.Auctions[i]
+		}
+	}
+	if ai == nil || ai.Negotiation != "n1" || ai.Reserve == nil || *ai.Reserve != 55 {
+		t.Fatalf("restored auction = %+v", ai)
+	}
+	// The reserve enforces post-restore too.
+	privs2, agents2 := privs, agents
+	_ = privs2
+	b := bidFor(t, "exec-1", agents2[1], 99, privs2[1])
+	if err := c2.Session("spiffe://swarmnet/a1").Commit("exec-1", agents2[1], b.Commitment()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c2.Session("spiffe://swarmnet/a1").Reveal(b); !errors.Is(err, ErrBidOverReserve) {
+		t.Fatalf("post-restore over-reserve: %v, want ErrBidOverReserve", err)
+	}
+}

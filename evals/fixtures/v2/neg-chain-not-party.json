@@ -1,0 +1,16 @@
+{
+  "id": "neg-chain-not-party",
+  "note": "Only a negotiation party may chain its agreement to an execution auction — an outsider is rejected.",
+  "agents": [
+    {"cost": 5},
+    {"cost": 7},
+    {"cost": 9}
+  ],
+  "ops": [
+    {"op": "neg-open", "agent": 0, "counter": 1, "capability": "bid"},
+    {"op": "neg-offer", "agent": 0, "round": 0, "price": 50},
+    {"op": "neg-accept", "agent": 1, "expect": {"agreement_price": 50}},
+    {"op": "neg-chain", "agent": 2, "auction": "exec-x", "expect_error": "ErrNotParty"},
+    {"op": "neg-chain", "agent": 1, "auction": "exec-2"}
+  ]
+}

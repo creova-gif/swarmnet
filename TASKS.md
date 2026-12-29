@@ -99,6 +99,9 @@
 - [x] `NegotiationInfo.Peers` generalized to `[]string` + `Parties` (bound agents); console renders full party chain; `neg-pull` party-gates on the full set
 - [x] Replay: `neg-mopen` + `neg-fulfill` restore deterministically — `TestMultiPartyRestore`, `TestMultiPartyFulfillOverMTLS`
 - [x] 5 evals v2 fixtures: `neg-mopen-unanimous`, `neg-mopen-counter-reset`, `neg-mopen-pending-party`, `neg-fulfill-record`, `neg-mopen-party-cap` — 28 fixtures total
+- [x] `neg-chain` op + `BoundSession.Chain` + `Client.ChainNegotiation` + `agent -op neg-chain`: party-gated execution auction bound to an `agreed`/`settled` deal — inherits capability, enforces the agreed price as a reveal-reserve ceiling (`ErrBidOverReserve`), caller = auction opener (ADR 0018) — `TestNegotiationChain`, `TestNegotiationChainDisputed`, `TestChainOverMTLS`
+- [x] Chain link + reserve: `NegotiationInfo.Chained` ↔ `AuctionInfo.Negotiation`/`Reserve`; `neg-chain` audit event replays both; reopen severs the back-link — `TestNegotiationChainRestore`
+- [x] 4 evals v2 fixtures: `neg-chain-execution`, `neg-chain-not-party`, `neg-chain-open-state`, `neg-chain-disputed` — 32 fixtures total
 
 ## Queued — needs decisions
 

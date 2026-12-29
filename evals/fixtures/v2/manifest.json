@@ -33,6 +33,10 @@
     "neg-mopen-counter-reset.json",
     "neg-mopen-pending-party.json",
     "neg-fulfill-record.json",
-    "neg-mopen-party-cap.json"
+    "neg-mopen-party-cap.json",
+    "neg-chain-execution.json",
+    "neg-chain-not-party.json",
+    "neg-chain-open-state.json",
+    "neg-chain-disputed.json"
   ]
 }

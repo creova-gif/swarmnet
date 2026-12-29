@@ -1,0 +1,22 @@
+{
+  "id": "neg-chain-execution",
+  "note": "A party to an agreed negotiation chains a bound execution auction: capability inherited, agreed price enforced as reserve — an over-reserve reveal is rejected, under-reserve bids clear Vickrey.",
+  "agents": [
+    {"cost": 5},
+    {"cost": 7},
+    {"cost": 9},
+    {"cost": 11}
+  ],
+  "ops": [
+    {"op": "neg-open", "agent": 0, "counter": 1, "capability": "bid"},
+    {"op": "neg-offer", "agent": 0, "round": 0, "price": 100},
+    {"op": "neg-offer", "agent": 1, "round": 1, "price": 80, "terms": "net-30"},
+    {"op": "neg-accept", "agent": 0, "expect": {"agreement_price": 80}},
+    {"op": "neg-chain", "agent": 0, "auction": "exec-1"},
+    {"op": "commit", "auction": "exec-1", "agent": 2, "price": 70},
+    {"op": "commit", "auction": "exec-1", "agent": 3, "price": 90},
+    {"op": "reveal", "auction": "exec-1", "agent": 2, "price": 70},
+    {"op": "reveal", "auction": "exec-1", "agent": 3, "price": 90, "expect_error": "ErrBidOverReserve"},
+    {"op": "close", "auction": "exec-1", "expect": {"winner": "agent-02", "clearing_price": 70}}
+  ]
+}

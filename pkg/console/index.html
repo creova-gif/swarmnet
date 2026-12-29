@@ -116,7 +116,8 @@ function render(st, evs) {
   const auctions = (st.auctions || []).slice().reverse();
   $('auctions').innerHTML = auctions.map(a => {
     const r = a.result;
-    return `<tr><td>${esc(a.id)}${a.closed ? '' : ' <span class="tag">live</span>'}</td>` +
+    return `<tr><td>${esc(a.id)}${a.closed ? '' : ' <span class="tag">live</span>'}` +
+      `${a.negotiation ? ` <span class="tag" title="chained execution auction — reserve ${a.reserve != null ? a.reserve.toFixed(2) : '?'}">← ${esc(a.negotiation)}</span>` : ''}</td>` +
       `<td class="num">${a.commits}</td><td class="num">${a.reveals}</td>` +
       `<td class="win">${r ? esc(r.WinnerID) : '—'}</td>` +
       `<td class="num">${r ? r.ClearingPrice.toFixed(2) : '—'}</td>` +
@@ -131,7 +132,7 @@ function render(st, evs) {
     const tag = (n.state === 'agreed' || n.state === 'settled') ? 'result' : (n.state === 'open' ? '' : 'penalty');
     const who = (n.parties && n.parties.length) ? n.parties.map(p => p || 'pending').join(' ↔ ')
       : `${n.initiator} ↔ ${n.responder}`;
-    return `<tr><td>${esc(n.id)}</td><td>${esc(who)}</td>` +
+    return `<tr><td>${esc(n.id)}${(n.chained_auctions||[]).map(a => ` <span class="tag" title="chained execution auction">→ ${esc(a)}</span>`).join('')}</td><td>${esc(who)}</td>` +
       `<td><span class="tag ${tag}">${esc(n.state)}</span></td>` +
       `<td class="num">${n.rounds}</td><td class="num">${price != null ? price.toFixed(2) : '—'}</td>` +
       `<td>${n.deadline ? esc(new Date(n.deadline).toLocaleTimeString()) : '—'}</td></tr>`;

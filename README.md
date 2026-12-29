@@ -139,7 +139,11 @@ signed deliverable record — the deliverable's SHA-256 digest plus an
 optional locator — onto the deal, and keeps accepting evidence on
 `settled` and `disputed` states: the ledger links the deal to actual
 work, verifiable offline against the fulfilling party's card
-(ADR 0017).
+(ADR 0017). And `neg-chain` turns the deal back into a market: any
+party can open an execution auction bound to the agreement — it
+inherits the capability and enforces the negotiated price as a
+reserve ceiling, so competitive fulfillment can't clear above the
+deal's terms (ADR 0018).
 
 Negotiation also reaches across trust domains: `neg-open` accepts a
 bare `spiffe://` counterparty (a pending responder that binds on its

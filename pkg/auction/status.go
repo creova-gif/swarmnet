@@ -22,16 +22,20 @@ type AgentInfo struct {
 	Reputation   float64  `json:"reputation"`
 }
 
-// AuctionInfo is one auction's live or settled state.
+// AuctionInfo is one auction's live or settled state. Negotiation and
+// Reserve record the chaining link (ADR 0018): the source deal and the
+// reserve ceiling its agreed price imposes on reveals.
 type AuctionInfo struct {
-	ID         string               `json:"id"`
-	Capability string               `json:"capability"`
-	Opener     string               `json:"opener"`
-	Deadline   *time.Time           `json:"deadline,omitempty"`
-	Commits    int                  `json:"commits"`
-	Reveals    int                  `json:"reveals"`
-	Closed     bool                 `json:"closed"`
-	Result     *a2a.ConsensusResult `json:"result,omitempty"`
+	ID          string               `json:"id"`
+	Capability  string               `json:"capability"`
+	Opener      string               `json:"opener"`
+	Negotiation string               `json:"negotiation,omitempty"`
+	Reserve     *float64             `json:"reserve,omitempty"`
+	Deadline    *time.Time           `json:"deadline,omitempty"`
+	Commits     int                  `json:"commits"`
+	Reveals     int                  `json:"reveals"`
+	Closed      bool                 `json:"closed"`
+	Result      *a2a.ConsensusResult `json:"result,omitempty"`
 }
 
 // PeerInfo is one authorized federated peer coordinator and how many of
@@ -79,6 +83,9 @@ type NegotiationInfo struct {
 	// "disputed"): which party raised it and why.
 	DisputedBy    string `json:"disputed_by,omitempty"`
 	DisputeReason string `json:"dispute_reason,omitempty"`
+	// Chained lists execution auctions spawned from this negotiation's
+	// agreement (ADR 0018) — each enforces the agreed price as reserve.
+	Chained []string `json:"chained_auctions,omitempty"`
 }
 
 // Status is a point-in-time snapshot of coordinator state.
@@ -110,15 +117,22 @@ func (c *Coordinator) Status() Status {
 			t := time.Unix(0, dl)
 			deadline = &t
 		}
+		var reserve *float64
+		if r, ok := c.reserves[id]; ok {
+			rr := r
+			reserve = &rr
+		}
 		st.Auctions = append(st.Auctions, AuctionInfo{
-			ID:         id,
-			Capability: req,
-			Opener:     c.openers[id],
-			Deadline:   deadline,
-			Commits:    len(c.commits[id]),
-			Reveals:    len(c.reveals[id]),
-			Closed:     c.closed[id],
-			Result:     c.results[id],
+			ID:          id,
+			Capability:  req,
+			Opener:      c.openers[id],
+			Negotiation: c.chainedFrom[id],
+			Reserve:     reserve,
+			Deadline:    deadline,
+			Commits:     len(c.commits[id]),
+			Reveals:     len(c.reveals[id]),
+			Closed:      c.closed[id],
+			Result:      c.results[id],
 		})
 	}
 	for id, n := range c.negotiations {
@@ -152,6 +166,7 @@ func (c *Coordinator) Status() Status {
 		}
 		info.DisputedBy = n.disputedBy
 		info.DisputeReason = n.disputeWhy
+		info.Chained = append([]string{}, n.chained...)
 		if n.standing != nil {
 			p := n.standing.Price
 			info.Standing = &p
@@ -211,6 +226,19 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 			delete(c.reveals, parts[0])
 			delete(c.results, parts[0])
 			delete(c.deadlines, parts[0])
+			delete(c.reserves, parts[0])
+			if src, ok := c.chainedFrom[parts[0]]; ok {
+				if n := c.negotiations[src]; n != nil {
+					kept := n.chained[:0]
+					for _, a := range n.chained {
+						if a != parts[0] {
+							kept = append(kept, a)
+						}
+					}
+					n.chained = kept
+				}
+			}
+			delete(c.chainedFrom, parts[0])
 			if len(parts) == 4 {
 				if dl, err := strconv.ParseInt(parts[3], 10, 64); err == nil && dl > 0 {
 					c.deadlines[parts[0]] = dl
@@ -223,6 +251,8 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 			delete(c.commits, id)
 			delete(c.reveals, id)
 			delete(c.deadlines, id)
+			delete(c.reserves, id)
+			delete(c.chainedFrom, id)
 			c.expired[id] = true
 		case "cancel":
 			id := string(ev.Payload)
@@ -231,6 +261,8 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 			delete(c.commits, id)
 			delete(c.reveals, id)
 			delete(c.deadlines, id)
+			delete(c.reserves, id)
+			delete(c.chainedFrom, id)
 		case "commit":
 			id, agent, commit, ok := parseCommit(ev.Payload)
 			if !ok {
@@ -417,6 +449,25 @@ func (c *Coordinator) Restore(l *audit.Log) error {
 			f := &a2a.Fulfillment{NegotiationID: parts[0], Peer: parts[1], URI: string(uri), Signature: sig}
 			copy(f.Hash[:], hash)
 			n.fulfill = append(n.fulfill, f)
+		case "neg-chain":
+			// Payload: neg|auction|peer|reserve — rebuild the link and
+			// the reserve ceiling; the auction itself replays from the
+			// preceding "open" event.
+			parts := strings.Split(string(ev.Payload), "|")
+			if len(parts) != 4 {
+				continue
+			}
+			n := c.negotiations[parts[0]]
+			if n == nil || (n.state != negAgreed && n.state != negSettled) {
+				continue
+			}
+			res, err := strconv.ParseFloat(parts[3], 64)
+			if err != nil {
+				continue
+			}
+			n.chained = append(n.chained, parts[1])
+			c.chainedFrom[parts[1]] = parts[0]
+			c.reserves[parts[1]] = res
 		case "neg-dispute":
 			parts := strings.SplitN(string(ev.Payload), "|", 3)
 			if len(parts) != 3 {

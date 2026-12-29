@@ -1,0 +1,16 @@
+{
+  "id": "neg-chain-disputed",
+  "note": "A disputed deal does not silently source fresh execution under contested terms — chaining is rejected once the negotiation is terminal-disputed.",
+  "agents": [
+    {"cost": 5},
+    {"cost": 7}
+  ],
+  "ops": [
+    {"op": "neg-open", "agent": 0, "counter": 1, "capability": "bid"},
+    {"op": "neg-offer", "agent": 0, "round": 0, "price": 70},
+    {"op": "neg-accept", "agent": 1, "expect": {"agreement_price": 70}},
+    {"op": "neg-chain", "agent": 0, "auction": "exec-ok"},
+    {"op": "neg-dispute", "agent": 0, "reason": "deliverable mismatch"},
+    {"op": "neg-chain", "agent": 1, "auction": "exec-late", "expect_error": "ErrNegNotOpen"}
+  ]
+}

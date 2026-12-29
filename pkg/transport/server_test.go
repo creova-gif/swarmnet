@@ -265,3 +265,98 @@ func TestMultiPartyFulfillOverMTLS(t *testing.T) {
 		t.Fatalf("negotiation = %+v", n)
 	}
 }
+
+func TestChainOverMTLS(t *testing.T) {
+	ca := newCA(t)
+	serverCert := svid(t, ca, "spiffe://swarmnet/coordinator", "swarmnet.test")
+
+	coord := auction.NewCoordinator(audit.New())
+	srv := NewServer(coord, ca.Pool, serverCert)
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", ServerConfig(ca.Pool, serverCert))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go srv.Serve(ln)
+	addr := ln.Addr().String()
+
+	privs := make([]ed25519.PrivateKey, 3)
+	clients := make([]*client, 3)
+	for i := range clients {
+		spiffe := fmt.Sprintf("spiffe://swarmnet/agent-%d", i)
+		clients[i] = dialServer(t, ca.Pool, svid(t, ca, spiffe, ""), addr)
+		_, priv, _ := ed25519.GenerateKey(rand.Reader)
+		privs[i] = priv
+		card := a2a.CapabilityCard{
+			AgentID:      fmt.Sprintf("agent-%d", i),
+			SPIFFEID:     spiffe,
+			Capabilities: []string{"bid"},
+		}
+		card.Sign(priv)
+		if r := clients[i].call(t, request{Op: "register", Card: &card}); !r.OK {
+			t.Fatalf("register %d: %s", i, r.Error)
+		}
+	}
+
+	if r := clients[0].call(t, request{Op: "neg-open", Neg: "n1", Agent: "agent-1", Capability: "bid"}); !r.OK {
+		t.Fatalf("neg-open: %s", r.Error)
+	}
+	o := &a2a.Offer{NegotiationID: "n1", Round: 0, AgentID: "agent-0", Price: 80}
+	o.Sign(privs[0])
+	if r := clients[0].call(t, request{Op: "neg-offer", Offer: o}); !r.OK {
+		t.Fatalf("offer: %s", r.Error)
+	}
+	if r := clients[1].call(t, request{Op: "neg-accept", Neg: "n1"}); !r.OK || r.Agreement == nil {
+		t.Fatalf("accept: %+v", r)
+	}
+	// A non-party cannot chain the deal.
+	if r := clients[2].call(t, request{Op: "neg-chain", Neg: "n1", Auction: "exec-x"}); r.OK {
+		t.Fatal("non-party chain accepted")
+	}
+	if r := clients[0].call(t, request{Op: "neg-chain", Neg: "n1", Auction: "exec-1"}); !r.OK {
+		t.Fatalf("neg-chain: %s", r.Error)
+	}
+	// Over-reserve reveal is rejected; under-reserve clears.
+	b2 := &a2a.TaskBid{AuctionID: "exec-1", AgentID: "agent-2", Price: 70}
+	b2.Sign(privs[2])
+	b1 := &a2a.TaskBid{AuctionID: "exec-1", AgentID: "agent-1", Price: 90}
+	b1.Sign(privs[1])
+	for _, b := range []*a2a.TaskBid{b2, b1} {
+		cl := clients[2]
+		if b.AgentID == "agent-1" {
+			cl = clients[1]
+		}
+		cm := b.Commitment()
+		if r := cl.call(t, request{Op: "commit", Auction: "exec-1", Agent: b.AgentID,
+			Commit: base64.StdEncoding.EncodeToString(cm[:])}); !r.OK {
+			t.Fatalf("commit %s: %s", b.AgentID, r.Error)
+		}
+	}
+	if r := clients[2].call(t, request{Op: "reveal", Bid: b2}); !r.OK {
+		t.Fatalf("reveal under reserve: %s", r.Error)
+	}
+	if r := clients[1].call(t, request{Op: "reveal", Bid: b1}); r.OK {
+		t.Fatal("over-reserve reveal accepted")
+	}
+	r := clients[0].call(t, request{Op: "close", Auction: "exec-1"})
+	if !r.OK || r.Result == nil || r.Result.WinnerID != "agent-2" || r.Result.ClearingPrice != 70 {
+		t.Fatalf("close: %+v", r)
+	}
+	st := clients[0].call(t, request{Op: "status"})
+	if !st.OK || st.Status == nil {
+		t.Fatalf("status: %+v", st)
+	}
+	if len(st.Status.Negotiations) != 1 || len(st.Status.Negotiations[0].Chained) != 1 ||
+		st.Status.Negotiations[0].Chained[0] != "exec-1" {
+		t.Fatalf("negotiation = %+v", st.Status.Negotiations)
+	}
+	var ai *auction.AuctionInfo
+	for i := range st.Status.Auctions {
+		if st.Status.Auctions[i].ID == "exec-1" {
+			ai = &st.Status.Auctions[i]
+		}
+	}
+	if ai == nil || ai.Negotiation != "n1" || ai.Reserve == nil || *ai.Reserve != 80 {
+		t.Fatalf("auction = %+v", ai)
+	}
+}

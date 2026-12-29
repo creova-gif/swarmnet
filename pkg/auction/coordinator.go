@@ -31,6 +31,7 @@ var (
 	ErrReputation        = errors.New("auction: agent reputation below threshold")
 	ErrNotAdmin          = errors.New("auction: identity is not an authorized admin")
 	ErrAuctionExpired    = errors.New("auction: auction deadline passed")
+	ErrBidOverReserve    = errors.New("auction: bid exceeds the chained agreement's reserve price")
 )
 
 type Coordinator struct {
@@ -73,6 +74,8 @@ type Coordinator struct {
 	auctionTTL    time.Duration           // per-auction time-to-live, 0 = never (WithAuctionTTL)
 	openers       map[string]string       // auctionID → SPIFFE ID that opened it ("" = unbound/in-process)
 	admins        map[string]bool         // SPIFFE IDs allowed to close any auction
+	reserves      map[string]float64      // auctionID → reserve ceiling from a chained agreement (ADR 0018)
+	chainedFrom   map[string]string       // auctionID → source negotiation ID (ADR 0018)
 }
 
 type Option func(*Coordinator)
@@ -158,6 +161,8 @@ func NewCoordinator(l *audit.Log, opts ...Option) *Coordinator {
 		maxNegParties: 8,
 		openers:       map[string]string{},
 		admins:        map[string]bool{},
+		reserves:      map[string]float64{},
+		chainedFrom:   map[string]string{},
 	}
 	for _, o := range opts {
 		o(c)
@@ -216,6 +221,13 @@ func (c *Coordinator) openAuction(auctionID, requiredCapability, opener string) 
 func (c *Coordinator) openAuctionTTL(auctionID, requiredCapability, opener string, ttl time.Duration) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.openAuctionLocked(auctionID, requiredCapability, opener, ttl)
+}
+
+// openAuctionLocked is openAuctionTTL with c.mu already held — used by
+// neg-chain, which opens the bound execution auction inside its own
+// critical section.
+func (c *Coordinator) openAuctionLocked(auctionID, requiredCapability, opener string, ttl time.Duration) error {
 	if _, dup := c.open[auctionID]; dup && !c.closed[auctionID] {
 		return fmt.Errorf("auction: %s already open", auctionID)
 	}
@@ -236,6 +248,21 @@ func (c *Coordinator) openAuctionTTL(auctionID, requiredCapability, opener strin
 	delete(c.commits, auctionID)
 	delete(c.reveals, auctionID)
 	delete(c.results, auctionID)
+	delete(c.reserves, auctionID)
+	if src, ok := c.chainedFrom[auctionID]; ok {
+		// Reopening a chained auction severs the link back: drop the
+		// stale reference from the source negotiation's chain list.
+		if n := c.negotiations[src]; n != nil {
+			kept := n.chained[:0]
+			for _, a := range n.chained {
+				if a != auctionID {
+					kept = append(kept, a)
+				}
+			}
+			n.chained = kept
+		}
+	}
+	delete(c.chainedFrom, auctionID)
 	c.open[auctionID] = requiredCapability
 	c.openers[auctionID] = opener
 	delete(c.closed, auctionID)
@@ -272,6 +299,8 @@ func (c *Coordinator) expireAuction(auctionID string) {
 	delete(c.commits, auctionID)
 	delete(c.reveals, auctionID)
 	delete(c.deadlines, auctionID)
+	delete(c.reserves, auctionID)
+	delete(c.chainedFrom, auctionID)
 	c.expired[auctionID] = true
 	c.Log.Append("expire", []byte(auctionID))
 }
@@ -319,6 +348,8 @@ func (c *Coordinator) Cancel(auctionID string) error {
 	delete(c.commits, auctionID)
 	delete(c.reveals, auctionID)
 	delete(c.deadlines, auctionID)
+	delete(c.reserves, auctionID)
+	delete(c.chainedFrom, auctionID)
 	c.Log.Append("cancel", []byte(auctionID))
 	return nil
 }
@@ -402,6 +433,9 @@ func (c *Coordinator) Reveal(bid *a2a.TaskBid) error {
 	if c.commits[bid.AuctionID][bid.AgentID] != bid.Commitment() {
 		c.penalize(bid.AgentID)
 		return ErrCommitMismatch
+	}
+	if res, ok := c.reserves[bid.AuctionID]; ok && bid.Price > res {
+		return ErrBidOverReserve
 	}
 	if err := c.gate(bid.AgentID); err != nil {
 		return err

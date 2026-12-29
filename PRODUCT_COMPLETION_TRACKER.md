@@ -35,5 +35,5 @@ trunk pushes, no hosted deployment; releases = git tags + GitHub releases.)
 |---|---|---|
 | Paper Design brand kit ("Ledger") | implemented | swarmdev was a different product; new kit file authored (4 boards + 56 tokens), DESIGN.md + mark.svg + console reskin applied |
 | Marketing site | live | `site/index.html` deployed at https://creova-gif.github.io/swarmnet/ via Actions Pages workflow; repo public; OG PNG committed |
-| Agreement→fulfillment records | implemented | `neg-fulfill` signed deliverable anchors on post-agreement deals (ADR 0017); auction-chaining variant still a scope decision |
+| Agreement→fulfillment records + chaining | implemented | `neg-fulfill` signed deliverable anchors (ADR 0017); `neg-chain` spawns reserve-capped execution auctions from agreed/settled deals (ADR 0018) |
 | n-party negotiation | implemented | `neg-mopen` 2–8 counterparties, unanimous consent, all-party settle (ADR 0016) |

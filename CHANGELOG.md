@@ -32,6 +32,22 @@
 - 5 new evals v2 fixtures (28 total): unanimous consent, counter-reset,
   pending-party bind, party cap, fulfillment lifecycle
 
+### Agreement→fulfillment-auction chaining (ADR 0018)
+- `neg-chain` wire op + `BoundSession.Chain` +
+  `Client.ChainNegotiation` + `agent -op neg-chain -neg N -auction A`:
+  any party to an `agreed`/`settled` negotiation opens an execution
+  auction bound to the deal — inherits the agreement's capability,
+  enforces the agreed price as a **reserve ceiling** (reveals above it
+  → `ErrBidOverReserve`), caller recorded as auction opener; disputed,
+  declined, expired, and still-open negotiations cannot chain
+- Bidirectional link: `NegotiationInfo.Chained` ↔
+  `AuctionInfo.Negotiation` + `AuctionInfo.Reserve`; audit `neg-chain`
+  event replays link + ceiling (the auction itself replays via `open`)
+- Multiple chains per negotiation for successive execution rounds;
+  reopening a chained auction ID severs the back-link
+- 4 new evals v2 fixtures (32 total): chained execution with reserve
+  rejection, party gating, open-state gate, disputed gate
+
 ## [0.8.0] - 2026-12-25
 
 ### Negotiation concurrency cap + live-open guard

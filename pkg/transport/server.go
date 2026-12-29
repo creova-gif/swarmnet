@@ -271,6 +271,12 @@ func (s *Server) handle(raw net.Conn) {
 				continue
 			}
 			enc.Encode(reply{OK: true})
+		case "neg-chain":
+			if err := sess.Chain(req.Neg, req.Auction); err != nil {
+				fail(err)
+				continue
+			}
+			enc.Encode(reply{OK: true})
 		case "neg-out":
 			if s.NegOutHandler == nil {
 				fail(errors.New("neg-out unsupported"))

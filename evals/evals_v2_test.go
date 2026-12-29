@@ -97,6 +97,7 @@ var errByName = map[string]error{
 	"ErrNegExpired":        auction.ErrNegExpired,
 	"ErrBadFulfillSig":     auction.ErrBadFulfillSig,
 	"ErrTooManyParties":    auction.ErrTooManyParties,
+	"ErrBidOverReserve":    auction.ErrBidOverReserve,
 }
 
 func loadFixturesV2(t *testing.T) []fixtureV2 {
@@ -285,6 +286,9 @@ func TestEdgeCaseFixturesV2(t *testing.T) {
 					f := &a2a.Fulfillment{NegotiationID: negID(o), Peer: spiffes[o.Agent], Hash: h, URI: o.URI}
 					f.Sign(privs[o.Agent])
 					checkErr(t, sess.Fulfill(negID(o), f), o.ExpectErr)
+				case "neg-chain":
+					sess := c.Session(spiffes[o.Agent])
+					checkErr(t, sess.Chain(negID(o), auctionOf(o)), o.ExpectErr)
 				case "open":
 					checkErr(t, c.OpenTTL(auctionOf(o), o.Capability, time.Duration(o.TTLNanos)), o.ExpectErr)
 				case "commit":

@@ -32,7 +32,7 @@ func main() {
 	agent := flag.String("agent", "", "agent ID (required)")
 	capability := flag.String("capability", "bid", "advertised capability")
 	keyFile := flag.String("key", "", "agent signing key PEM; generated+persisted on first use (required for bid after register)")
-	op := flag.String("op", "register", "register|open|cancel|bid|settle|status|grant-peer|revoke-peer|neg-open|neg-mopen|neg-offer|neg-accept|neg-decline|neg-settle|neg-dispute|neg-fulfill|neg-out|neg-pull")
+	op := flag.String("op", "register", "register|open|cancel|bid|settle|status|grant-peer|revoke-peer|neg-open|neg-mopen|neg-offer|neg-accept|neg-decline|neg-settle|neg-dispute|neg-fulfill|neg-chain|neg-out|neg-pull")
 	peerID := flag.String("peer", "", "peer coordinator SPIFFE ID (grant-peer/revoke-peer)")
 	auction := flag.String("auction", "task-1", "auction ID")
 	price := flag.Float64("price", 10, "bid price")
@@ -224,6 +224,12 @@ func main() {
 		}
 		out["neg"] = *neg
 		out["hash"] = *hashFlag
+	case "neg-chain":
+		if err := cl.ChainNegotiation(*neg, *auction); err != nil {
+			log.Fatal(err)
+		}
+		out["neg"] = *neg
+		out["auction"] = *auction
 	case "neg-out":
 		o := &a2a.Offer{
 			NegotiationID: *neg,

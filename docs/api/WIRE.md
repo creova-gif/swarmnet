@@ -61,6 +61,7 @@ consent; a counter-offer resets acceptances.
 | `neg-settle` | `neg`, `attestation` | signed execution attestation → `settled` when all parties attest |
 | `neg-dispute` | `neg`, `reason` | terminal contestation; reason hex-encoded in audit payload |
 | `neg-fulfill` | `neg`, `fulfillment` | signed deliverable anchor `negID|peer|hash|uri` — evidence on post-agreement states (ADR 0017) |
+| `neg-chain` | `neg`, `auction` | open an execution auction bound to the agreement — inherits its capability, enforces the agreed price as a reveal-reserve ceiling (`ErrBidOverReserve`); caller becomes auction opener; `agreed`/`settled` only (ADR 0018) |
 
 ### Federation (peer coordinators only)
 | op | fields | effect |

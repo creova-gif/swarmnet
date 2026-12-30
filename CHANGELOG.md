@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.9.0] - 2026-12-29
 
 ### Multi-party negotiation (ADR 0016)
 - `neg-mopen` wire op + `Client.OpenNegotiationMulti` +

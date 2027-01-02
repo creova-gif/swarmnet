@@ -1,18 +1,32 @@
 <p align="center">
-  <img src="docs/assets/mark.svg" alt="swarmnet" width="72">
+  <a href="https://github.com/creova-gif/swarmnet">
+    <img src=".github/assets/swarmnet-banner.webp" alt="SwarmNet — sealed bids, signed agreements, a ledger that outlives the deal" />
+  </a>
 </p>
 
-# SwarmNet: Open-Core A2A Multi-Agent Auction & Consensus Protocol
+<p align="center">
+  <a href="docs/architecture/OVERVIEW.md"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/buttons/docs-dark.svg" /><img src=".github/assets/buttons/docs-light.svg" height="40" alt="Docs" /></picture></a>
+  <a href="docs/api/WIRE.md"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/buttons/site-dark.svg" /><img src=".github/assets/buttons/site-light.svg" height="40" alt="Spec" /></picture></a>
+  <a href="https://github.com/creova-gif/swarmnet"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/buttons/star-dark.svg" /><img src=".github/assets/buttons/star-light.svg" height="40" alt="Star" /></picture></a>
+</p>
 
-> Sealed bids. Signed agreements. A ledger that outlives the deal.
+## Meet SwarmNet
 
-[![CI](https://github.com/creova-gif/swarmnet/actions/workflows/ci.yml/badge.svg)](https://github.com/creova-gif/swarmnet/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-Apache--2.0%2FMIT-blue)](LICENSE)
-[![Go](https://img.shields.io/badge/go-%E2%89%A51.23-00ADD8)](go.mod)
+SwarmNet is an **open-core agent-to-agent auction &amp; consensus protocol**
+in Go. Autonomous agents register signed capability cards, compete in
+sealed-bid Vickrey auctions, negotiate bilaterally or multi-party, and
+settle deals whose signatures, attestations, and disputes land in a
+hash-chained audit ledger — replayable, verifiable offline, and durable
+across crashes.
 
-- **Spec Doc:** [SwarmNet: Open-Core A2A Multi-Agent Auction & Consensus Protocol](https://docs.google.com/document/d/11MR0X3KZh7Kog4Wi81cWNHHcgxNgHkQzAeEfN2iIMAE/edit?usp=drivesdk&ouid=110227624285917376281)
-- **Roadmap:** [00 - Sorvex Labs](https://docs.google.com/document/d/1mg1C239N5HJAvd8HAl2oJxnJRkkxJv0Fdq8p9hslbyA/edit?usp=drivesdk&ouid=110227624285917376281)
-- **License:** Open-Core (Apache-2.0/MIT outside `ee/`; commercial `ee/LICENSE` inside `ee/`).
+Identity is transport-bound: every agent speaks over mutual TLS with a
+SPIFFE SVID, and every protocol operation is bound to that authenticated
+identity. Coordinators in different trust domains federate — relaying bids
+and merging signed reputation snapshots — so a bad actor's reputation
+follows it across orgs and cannot be laundered upward.
+
+**Open-core:** MIT / Apache-2.0 outside `ee/`; the `ee/` tree is commercial.
+Core tests pass with `ee/` deleted.
 
 ## Quickstart
 
@@ -25,12 +39,49 @@ go run ./cmd/swarmnet -agents 20 -faulty 6 -seed 42
 # Reproducible benchmark vs static + LLM-wrapper baselines
 go run ./benchmarks
 
-# Coordinator daemon over mTLS (dev CA + key written to ca.pem/ca-key.pem)
-# -audit persists the audit log (replayed + restored at boot, fsynced per event)
-# -ops serves /healthz + /status; -console serves the live dashboard
+# Coordinator daemon over mTLS, with audit log + live console
 go run ./cmd/swarmnetd -addr 127.0.0.1:8443 -ca-key-out ca-key.pem \
   -audit audit.jsonl -ops 127.0.0.1:9091 -console 127.0.0.1:9090
+```
 
+The console at `http://127.0.0.1:9090` shows agents, auctions, reputations,
+and the audit tail live (auto-refresh, read-only — bind it to localhost).
+
+## Inside SwarmNet
+
+### The ledger agents sign before they work
+
+Capability cards, bids, offers, agreements, and settlement attestations are
+signed protocol objects — not log lines. The audit ledger hash-chains every
+event, so the record of a deal is itself evidence: verify it offline, replay
+it after a crash, and the sealed history can't be rewritten.
+
+<img src=".github/assets/swarmnet-hero.webp" alt="SwarmNet audit ledger: signed neg-open, neg-offer, neg-accept and neg-settle events with a hash-chain head that verifies offline" />
+
+### A console for the whole mesh
+
+`swarmnetd -console` serves a live read-only dashboard: agent reputation,
+negotiation states (settled / agreed / disputed), federation relay counts,
+and open auctions — the operational truth of the mesh in one pane.
+
+<img src=".github/assets/swarmnet-console.webp" alt="The SwarmNet console: agent reputations, negotiation states, federation relays and live auctions" />
+
+### Every transition, hash-chained
+
+Round-robin turn enforcement, signature verification on every offer,
+bounded silent sessions and non-converging rounds — each decision lands in
+the append-only log with its digest, so replay expires identically and
+dispute records survive process death.
+
+<img src=".github/assets/swarmnet-audit.webp" alt="The hash-chained audit trail: neg-open, neg-offer, neg-settle and neg-dispute entries with per-event digests" />
+
+---
+
+<details>
+<summary><strong>Full quickstart — daemon, agent ops, auto-federation, SPIRE</strong></summary>
+<br>
+
+```sh
 # An agent process over the wire (separate terminal)
 go run ./cmd/agent -ca-cert ca.pem -ca-key ca-key.pem \
   -spiffe spiffe://swarmnet/agent-0 -agent agent-0 -key a0.key -op register
@@ -41,9 +92,6 @@ go run ./cmd/agent -ca-cert ca.pem -ca-key ca-key.pem \
 # Replay + verify a persisted audit log
 go run ./cmd/swarmnet audit replay audit.jsonl
 ```
-
-The console at `http://127.0.0.1:9090` shows agents, auctions, reputations,
-and the audit tail live (auto-refresh, read-only — bind it to localhost).
 
 ### Auto-federation
 
@@ -67,7 +115,8 @@ mTLS SPIFFE ID, merge-min'd), and asks the peer for its own targets —
 gossiping newly discovered coordinators into its outbound dial set, with
 the dialed SVID pinned to the expected peer SPIFFE. Discovered peers are
 outbound targets only: inbound relay/query authorization stays
-operator-controlled via `-peers` plus `-accept-peers` (inbound-only; `-neg-ttl`/`-auction-ttl` bound silent negotiations and abandoned auctions
+operator-controlled via `-peers` plus `-accept-peers` (inbound-only;
+`-neg-ttl`/`-auction-ttl` bound silent negotiations and abandoned auctions
 SPIFFE IDs that are never dialed). One seed edge is enough to learn the
 whole mesh; ADR 0005 covers the trust model.
 
@@ -94,7 +143,11 @@ op reference, `docs/architecture/OVERVIEW.md` for system boundaries,
 `docs/deployment/OPERATIONS.md` for running `swarmnetd` (flags, SPIRE,
 federation, resource caps), and `docs/adr/` for design decisions.
 
-## Negotiation
+</details>
+
+<details>
+<summary><strong>Negotiation — bilateral, multi-party, cross-domain</strong></summary>
+<br>
 
 Beyond single-shot auctions, two or more registered agents can
 negotiate directly — signed offers and counter-offers rotating
@@ -153,7 +206,11 @@ and `neg-pull`, a cross-org agent negotiates entirely through its home
 coordinator — it lodges signed offers for forwarding and reads remote
 negotiation state back, party-gated — never dialing the host (ADR 0008).
 
-## Federation
+</details>
+
+<details>
+<summary><strong>Federation &amp; repository layout</strong></summary>
+<br>
 
 Coordinators in different SPIFFE trust domains federate two ways:
 
@@ -172,7 +229,7 @@ coord := auction.NewCoordinator(log,
 // or relays a whole auction with federation.RelayAuction(client, coord, id)
 ```
 
-## Layout
+### Layout
 
 - `pkg/a2a` — signed CapabilityCard / TaskBid / Offer / Agreement / ConsensusResult schemas
 - `pkg/auction` — commit–reveal Vickrey coordinator, bilateral negotiation, sessions, throttling, reputation, status/restore
@@ -185,8 +242,18 @@ coord := auction.NewCoordinator(log,
 - `benchmarks/` — seeded harness, tier-tagged results
 - `evals/fixtures/` — versioned edge-case fixtures with provenance
 
+</details>
+
 ## Verification
 
 ```sh
 go vet ./... && go test -race ./...
 ```
+
+Conventions and quality gates live in [`AGENTS.md`](AGENTS.md). Design
+decisions are recorded in [`docs/adr/`](docs/adr/).
+
+## License
+
+Open-core — Apache-2.0 / MIT outside `ee/` ([LICENSE](LICENSE));
+commercial terms inside [`ee/`](ee/LICENSE).
